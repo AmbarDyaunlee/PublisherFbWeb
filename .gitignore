@@ -1,0 +1,17 @@
+# Dependencias y datos locales
+node_modules/
+data/*.db*
+data/backups/
+uploads/*
+!uploads/.gitkeep
+
+# Secretos: sólo se versiona la plantilla
+.env*
+!.env.example
+
+# Perfiles de Chrome copiados y archivos de ejecución
+C__/
+.pid
+
+# Logs
+*.log
