@@ -383,6 +383,7 @@ async function runGroupPublish({ runId = null, auto = false, force = false, ids 
     // log y en la UI, pero NO se aborta la corrida.
     const chrome = await ensureDebugChrome({
       launch: true, port: acc.debugPort, profileDir: acc.profileDir, proxy: acc.proxy,
+      url: 'https://www.facebook.com/',
       // Solo se consulta Facebook si el usuario configuró un perfil esperado:
       // sin perfil no hay nada que comparar y no vale la pena abrir una pestaña.
       expectedProfile: acc.fbProfile, verify: Boolean(acc.fbProfile),

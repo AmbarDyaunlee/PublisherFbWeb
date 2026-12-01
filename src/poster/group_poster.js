@@ -1,7 +1,7 @@
 /**
  * group_poster.js
  * Publica (o prepara) posts en grupos de Facebook usando el navegador Chrome ya
- * conectado por CDP (puerto 9222) y la sesión de Facebook logueada en el perfil.
+ * conectado por CDP (puerto configurable) y la sesión de Facebook logueada en el perfil.
  *
  * Uso:
  *   node group_poster.js \
@@ -14,7 +14,7 @@
  *     [--max-seconds 600]
  *     [--net-scale 0]   (0 = auto; 1 = forzar red rápida; >1 = forzar red lenta)
  *
- * Precondición: Chrome abierto con --remote-debugging-port=9222 (perfil logueado en FB).
+ * Precondición: Chrome abierto con --remote-debugging-port=<puerto> (perfil logueado en FB).
  *
  * Salida: una línea JSON por grupo:
  *   {"group_url":"...","ok":true,"status":"published|prepared|dry-run","message":"...","post_url":"...","error":"..."}
@@ -64,6 +64,9 @@ const LOTE_DESDE = val(args, '--lote-desde') || '';
 // Si la técnica elegida no deja el texto completo, se cae a `teclado` (nunca
 // peor que antes) y se registra el fallo.
 const METODO_TEXTO = (val(args, '--metodo-texto') || 'teclado').trim();
+const ORDEN_COMPOSITOR = val(args, '--orden-compositor') === 'texto-imagenes-grupos'
+  ? 'texto-imagenes-grupos'
+  : 'imagenes-grupos-texto';
 
 // Puerto de depuración del Chrome de ESTA cuenta. A usa 9222 (default); B usa
 // otro (p.ej. 9223). Se resuelve por argumento y, si no viene, por entorno. Así
@@ -1835,31 +1838,48 @@ async function processGroup(browser, groupUrl, label) {
     await page.mouse.click(composer.x, composer.y);
     await sleep(rand(800, 1400));
 
-    const composerHandle = await foundComposerHandle(page);
-    // Técnica de pegado configurable (Ajustes > Publicaciones). ponerTexto ya
-    // cae a `teclado` si la técnica elegida no deja el texto; acá queda un
-    // reintento extra por si el fallo fue transitorio.
-    let puesto = await ponerTexto(page, composerHandle, composer, METODO_TEXTO, groupUrl);
-    emitirMetricas(puesto);
-    if (!puesto.ok) {
-      await clearComposer(page, composer);
-      puesto = await ponerTexto(page, composerHandle, composer, METODO_TEXTO, groupUrl);
-      emitirMetricas(puesto);
+    let puesto = null;
+    let imgs = { images: 0, preview: false, attached: 0, enviadas: 0, failed: [], hasRemove: false };
+    let mediaCtx = { rect: null };
+    const ponerTextoCompositor = async (actualizarCoordenadas = false) => {
+      if (actualizarCoordenadas) composer = await findComposer(page) || composer;
+      const composerHandle = await foundComposerHandle(page);
+      // Técnica de pegado configurable (Ajustes > Publicaciones). ponerTexto ya
+      // cae a `teclado` si la técnica elegida no deja el texto; acá queda un
+      // reintento extra por si el fallo fue transitorio.
+      let resultado = await ponerTexto(page, composerHandle, composer, METODO_TEXTO, groupUrl);
+      emitirMetricas(resultado);
+      if (!resultado.ok) {
+        await clearComposer(page, composer);
+        resultado = await ponerTexto(page, composerHandle, composer, METODO_TEXTO, groupUrl);
+        emitirMetricas(resultado);
+      }
+      return resultado;
+    };
+    const adjuntarImagenes = async () => {
+      imgs = await attachImages(page);
+      mediaCtx = await composerMediaContext(page);
+      await debugMediaDump(page, 'after_attach', mediaCtx.rect);
+      await sleep(rand(1200, 2400));
+    };
+
+    if (ORDEN_COMPOSITOR === 'texto-imagenes-grupos') {
+      puesto = await ponerTextoCompositor();
+      const lenBefore = puesto.len;
+      if (!puesto.ok || lenBefore === 0) {
+        const detalle = puesto.metodo_fallo ? ` (la técnica ${puesto.metodo_fallo} falló)` : '';
+        return out({ group_url: groupUrl, ok: false, status: 'error', message: `El texto no quedó en el compositor.${detalle}`, metodo_texto: puesto.metodo, metodo_fallo: puesto.metodo_fallo || '' });
+      }
+      await adjuntarImagenes();
+    } else {
+      await adjuntarImagenes();
     }
-    const lenBefore = puesto.len;
-    if (!puesto.ok || lenBefore === 0) {
-      const detalle = puesto.metodo_fallo ? ` (la técnica ${puesto.metodo_fallo} falló)` : '';
-      return out({ group_url: groupUrl, ok: false, status: 'error', message: `El texto no quedó en el compositor.${detalle}`, metodo_texto: puesto.metodo, metodo_fallo: puesto.metodo_fallo || '' });
-    }
-    const imgs = await attachImages(page);
-    const mediaCtx = await composerMediaContext(page);
-    await debugMediaDump(page, 'after_attach', mediaCtx.rect);
-    await sleep(rand(1200, 2400));
 
     // Lote de grupos. Va ACÁ, después de adjuntar y antes del botón Publicar,
-    // porque "Añadir grupos" solo existe cuando hay al menos una imagen puesta:
-    // con el texto solo, Facebook no lo muestra. En prepare deja los 9 ya
-    // tildados para que el usuario solo tenga que darle Publicar, y en
+    // porque "Añadir grupos" solo existe cuando hay al menos una imagen puesta.
+    // En el orden recomendado, el texto se pone después de cerrar este selector.
+    // En prepare deja los grupos ya tildados para que el usuario solo tenga
+    // que darle Publicar, y en
     // dry-run los reporta sin publicar nada.
     let lote = { seleccionados: [], total: 0, sinBoton: false };
     // Estado del lote para que el backend y el panel distingan "no aplica" (sin
@@ -1886,6 +1906,16 @@ async function processGroup(browser, groupUrl, label) {
     const loteTexto = lote.seleccionados.length
       ? ` Lote de ${lote.seleccionados.length} grupo(s) tildado(s).`
       : '';
+
+    if (ORDEN_COMPOSITOR === 'imagenes-grupos-texto') {
+      puesto = await ponerTextoCompositor(true);
+      const lenBefore = puesto.len;
+      if (!puesto.ok || lenBefore === 0) {
+        const detalle = puesto.metodo_fallo ? ` (la técnica ${puesto.metodo_fallo} falló)` : '';
+        return out({ group_url: groupUrl, ok: false, status: 'error', message: `El texto no quedó en el compositor.${detalle}`, metodo_texto: puesto.metodo, metodo_fallo: puesto.metodo_fallo || '', ...loteCampos });
+      }
+    }
+    const lenBefore = puesto.len;
 
     if (MODE === 'prepare') {
       console.log(`[${label}] post listo en pestaña (modo preparar).`);
@@ -2198,7 +2228,7 @@ async function processGroup(browser, groupUrl, label) {
   try {
     browser = await puppeteer.connect({ browserURL: `http://localhost:${DEBUG_PORT}`, defaultViewport: null, protocolTimeout: 240000 });
   } catch (e) {
-    console.log('ERROR: No se pudo conectar a Chrome en el puerto 9222: ' + e.message);
+    console.log(`ERROR: No se pudo conectar a Chrome en el puerto ${DEBUG_PORT}: ` + e.message);
     process.exit(1);
   }
 

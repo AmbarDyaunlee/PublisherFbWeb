@@ -5,7 +5,7 @@ import { execFile } from 'child_process';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { getAccountConfig } from '../accountConfig.js';
-import { getMetodoTexto, getConfirmRed, getTiemposPoster } from './config.js';
+import { getMetodoTexto, getOrdenCompositor, getConfirmRed, getTiemposPoster } from './config.js';
 import { TIMEOUT_POSTER_MS } from '../constantes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -94,6 +94,7 @@ export function spawnPoster({ groupUrl, messageFile, imageFiles, mode, label, de
       // Técnica de pegado configurable en Ajustes. Se lee por corrida, así que
       // un cambio en el panel aplica sin reiniciar el server.
       '--metodo-texto=' + getMetodoTexto(),
+      '--orden-compositor=' + getOrdenCompositor(),
     ];
     // Confirmación rápida por red (Ajustes). Solo se pasa cuando está activada:
     // apagada no se manda nada, y así FB_CONFIRM_RED=1 en el entorno sigue
@@ -238,7 +239,7 @@ export function notaLote(result) {
 /**
  * Clasifica por qué falló un post, para que la UI no muestre un "error" pelado.
  * Mismo criterio que usa dailyRanking.js para separar sesión de navegador:
- *  - 'noBrowser': no hay Chrome escuchando en 9222
+ *  - 'noBrowser': no hay Chrome escuchando en el puerto configurado
  *  - 'sesion':    el perfil de Facebook venció y hay muro de login
  */
 /**
@@ -246,7 +247,7 @@ export function notaLote(result) {
  * poster y el usuario no tiene ni idea de si reintentar sirve.
  */
 export const CAUSAS = {
-  noBrowser: 'No se pudo abrir Chrome. Prendé el navegador con depuración en el puerto 9222.',
+  noBrowser: 'No se pudo abrir Chrome. Revisa el puerto de depuración configurado en Ajustes.',
   sesion: 'La sesión de Facebook venció o cambió. Entrá de nuevo y reintentá.',
   compositor: 'El compositor de Facebook no apareció, o el post no confirmó. Suele ser Facebook lento o un diálogo viejo tapándolo, no el grupo. Reintentá en un rato.',
   // Esta es la causa del 2026-10-03 y merece su propia línea. El compositor
@@ -260,7 +261,7 @@ export const CAUSAS = {
 
 export function classifyFailure(message) {
   const m = String(message || '');
-  if (/no se pudo conectar a chrome|puerto 9222|localhost:9222|failed to fetch browser websocket|econnrefused|could not connect to chrome/i.test(m)) return 'noBrowser';
+  if (/no se pudo conectar a chrome|puerto \d{1,5}|localhost:\d{1,5}|failed to fetch browser websocket|econnrefused|could not connect to chrome/i.test(m)) return 'noBrowser';
   if (/sesi[oó]n de facebook requerida|sesi[oó]n (expirada|venci[oó]da)|\/login|checkpoint|cookie_consent/i.test(m)) return 'sesion';
   // Va antes que 'compositor' y es más específica: el texto quedó adentro, o sea
   // que el compositor SÍ apareció y el clic no surtió efecto. Antes esto caía en

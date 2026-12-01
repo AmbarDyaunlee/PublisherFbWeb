@@ -10,7 +10,16 @@ if [ -f "$BASE/.env" ]; then
 fi
 
 PORT="${FB_DEBUG_PORT:-9222}"
-PROFILE="${FB_DEBUG_PROFILE:-$HOME/fb-leave/fb-debug-perfil}"
+PROFILE_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/PublisherFbWeb/chrome-profiles"
+DEFAULT_PROFILE="$PROFILE_ROOT/account-a"
+PROFILE="${FB_DEBUG_PROFILE:-$DEFAULT_PROFILE}"
+# El perfil usado históricamente por el proyecto original se comparte con su
+# Chrome. Muévelo al perfil propio de este publicador para no reutilizar esa ventana.
+case "$PROFILE" in
+  "$HOME/fb-leave/fb-debug-perfil"|/home/dani/Proyectos/Publicador/fb-leave/fb-debug-perfil|C:/Users/Dani/fb-leave/fb-debug-perfil)
+    PROFILE="$DEFAULT_PROFILE"
+    ;;
+esac
 CHROME="${CHROME_PATH:-/usr/bin/google-chrome-stable}"
 URL="${1:-https://www.facebook.com/}"
 

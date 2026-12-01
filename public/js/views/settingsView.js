@@ -85,6 +85,7 @@ const TIEMPOS_CAMPOS = [
 const TIEMPOS_CLAVES = TIEMPOS_CAMPOS.map((c) => c.clave);
 const PERFILES_OK = ['seguro', 'rapido', 'personalizado'];
 const METODOS_OK = ['teclado', 'insertText', 'ctrlv', 'pasteEvent'];
+const ORDENES_COMPOSITOR_OK = ['imagenes-grupos-texto', 'texto-imagenes-grupos'];
 
 export async function render(container) {
   container.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text-secondary)">Cargando ajustes...</div>';
@@ -122,8 +123,7 @@ export async function render(container) {
   const portGuardado = Number(cuentaA.debugPort);
   const portOk = Number.isFinite(portGuardado) && portGuardado >= 1024 && portGuardado <= 65535;
   const cuenta = {
-    profileDir: (typeof cuentaA.profileDir === 'string' && cuentaA.profileDir.trim())
-      ? cuentaA.profileDir.trim() : (efA.profileDir || ''),
+    profileDir: efA.profileDir || (typeof cuentaA.profileDir === 'string' ? cuentaA.profileDir.trim() : ''),
     debugPort: portOk ? portGuardado : (efA.debugPort || 9222),
     proxy: typeof cuentaA.proxy === 'string' ? cuentaA.proxy.trim() : (efA.proxy || ''),
     fbProfile: (typeof cuentaA.fbProfile === 'string' && cuentaA.fbProfile.trim())
@@ -137,8 +137,7 @@ export async function render(container) {
   const puertoBGuardado = Number(cuentaBGuardada.debugPort);
   const puertoBOk = Number.isFinite(puertoBGuardado) && puertoBGuardado >= 1024 && puertoBGuardado <= 65535;
   const cuentaB = {
-    profileDir: (typeof cuentaBGuardada.profileDir === 'string' && cuentaBGuardada.profileDir.trim())
-      ? cuentaBGuardada.profileDir.trim() : (efB.profileDir || ''),
+    profileDir: efB.profileDir || (typeof cuentaBGuardada.profileDir === 'string' ? cuentaBGuardada.profileDir.trim() : ''),
     debugPort: puertoBOk ? puertoBGuardado : (efB.debugPort || 9223),
     proxy: typeof cuentaBGuardada.proxy === 'string' ? cuentaBGuardada.proxy.trim() : (efB.proxy || ''),
     fbProfile: (typeof cuentaBGuardada.fbProfile === 'string' && cuentaBGuardada.fbProfile.trim())
@@ -194,6 +193,8 @@ export async function render(container) {
 
   // Técnica de texto: cualquier valor raro cae a 'teclado', igual que el backend.
   const metodo = METODOS_OK.includes(pc.metodo_texto) ? pc.metodo_texto : 'teclado';
+  const ordenCompositor = ORDENES_COMPOSITOR_OK.includes(pc.orden_compositor)
+    ? pc.orden_compositor : 'imagenes-grupos-texto';
 
   // Tiempos: mismo criterio que resolverTiempos() del backend. Sin `tiempos`
   // guardado, quien ya tenía la confirmación rápida activada queda en
@@ -355,11 +356,17 @@ export async function render(container) {
         <div class="card-header"><h2>Cuenta de Facebook (A)</h2></div>
         <div class="card-body">
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
-            <div class="form-group"><label>Perfil de Chrome</label><input class="form-control" id="cu_profile" value="${esc(cuenta.profileDir)}" placeholder="C:/Users/Dani/fb-leave/fb-debug-perfil" /></div>
+            <div class="form-group"><label>Perfil de Chrome</label><input class="form-control" id="cu_profile" value="${esc(cuenta.profileDir)}" placeholder="%LOCALAPPDATA%/PublisherFbWeb/chrome-profiles/account-a" /></div>
             <div class="form-group"><label>Puerto de depuración</label><input class="form-control" type="number" id="cu_port" min="1024" max="65535" value="${esc(cuenta.debugPort)}" /></div>
             <div class="form-group"><label>Proxy (opcional)</label><input class="form-control" id="cu_proxy" value="${esc(cuenta.proxy)}" placeholder="http://usuario:clave@host:puerto" /></div>
             <div class="form-group"><label>Perfil de Facebook esperado</label><input class="form-control" id="cu_fb" value="${esc(cuenta.fbProfile)}" placeholder="https://www.facebook.com/tu.perfil" /></div>
           </div>
+          <p style="margin:0 0 8px;font-size:.8rem;color:var(--text-secondary)">
+            Si otro proyecto usa el puerto 9222, cambia este valor por uno libre (por ejemplo, 9224) y guarda los ajustes antes de abrir Chrome.
+          </p>
+          <p style="margin:0 0 8px;font-size:.8rem;color:var(--text-secondary)">
+            El perfil se guarda en una carpeta dedicada a este publicador. Inicia sesión en Facebook una vez; no compartas esta carpeta con el Chrome normal ni con otro proyecto.
+          </p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
             <button class="btn btn--secondary" id="btn-abrir-chrome">Abrir Chrome de la cuenta A</button>
             <button class="btn btn--ghost" id="btn-ver-perfil">Ver perfil logueado</button>
@@ -381,11 +388,17 @@ export async function render(container) {
             ${modoForzado ? `<p style="margin-top:6px;font-size:.8rem;color:var(--warning,#e8a300)">El entorno está forzando la cuenta ${esc(modoEfectivo)}. Para que el modo elegido tome efecto, comentá <code>FB_FORCE_ACCOUNT</code> en el <code>.env</code> y reiniciá.</p>` : ''}
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
-            <div class="form-group"><label>Perfil de Chrome (B)</label><input class="form-control" id="cuB_profile" value="${esc(cuentaB.profileDir)}" placeholder="C:/Users/.../chrome-profiles/account-b" /></div>
+            <div class="form-group"><label>Perfil de Chrome (B)</label><input class="form-control" id="cuB_profile" value="${esc(cuentaB.profileDir)}" placeholder="%LOCALAPPDATA%/PublisherFbWeb/chrome-profiles/account-b" /></div>
             <div class="form-group"><label>Puerto de depuración (B)</label><input class="form-control" type="number" id="cuB_port" min="1024" max="65535" value="${esc(cuentaB.debugPort)}" /></div>
             <div class="form-group"><label>Proxy de B (opcional)</label><input class="form-control" id="cuB_proxy" value="${esc(cuentaB.proxy)}" placeholder="http://usuario:clave@host:puerto" /></div>
             <div class="form-group"><label>Perfil de Facebook esperado (B)</label><input class="form-control" id="cuB_fb" value="${esc(cuentaB.fbProfile)}" placeholder="https://www.facebook.com/profile.php?id=..." /></div>
           </div>
+          <p style="margin:0 0 8px;font-size:.8rem;color:var(--text-secondary)">
+            Cada cuenta debe usar un puerto libre distinto; guarda los ajustes antes de abrir Chrome.
+          </p>
+          <p style="margin:0 0 8px;font-size:.8rem;color:var(--text-secondary)">
+            B también usa un perfil exclusivo y requiere iniciar sesión una vez.
+          </p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
             <button class="btn btn--secondary" id="btn-abrir-chrome-b">Abrir Chrome de la cuenta B</button>
             <button class="btn btn--ghost" id="btn-ver-perfil-b">Ver perfil logueado (B)</button>
@@ -485,6 +498,22 @@ export async function render(container) {
             Ojo con Ctrl+V: escribe el portapapeles del sistema en cada post. Si copiás algo mientras corre,
             el pegado puede tomar ese texto ajeno (hay una guarda, pero no es infalible).
           </p>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-header"><h2>Orden del compositor</h2></div>
+        <div class="card-body">
+          <p style="margin:0 0 12px;font-size:.82rem;color:var(--text-secondary)">
+            Elige en qué orden se preparan las imágenes, los grupos y el texto al publicar.
+          </p>
+          <div class="form-group">
+            <label>Orden de preparación</label>
+            <select class="form-control" id="pc_orden_compositor">
+              <option value="imagenes-grupos-texto" ${ordenCompositor === 'imagenes-grupos-texto' ? 'selected' : ''}>Adjuntar imágenes → Añadir grupos → Pegar texto</option>
+              <option value="texto-imagenes-grupos" ${ordenCompositor === 'texto-imagenes-grupos' ? 'selected' : ''}>Pegar texto → Adjuntar imágenes → Añadir grupos</option>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -603,6 +632,8 @@ export async function render(container) {
             : 'alternado',
         },
         metodo_texto: METODOS_OK.includes($('mt_metodo').value) ? $('mt_metodo').value : 'teclado',
+        orden_compositor: ORDENES_COMPOSITOR_OK.includes($('pc_orden_compositor').value)
+          ? $('pc_orden_compositor').value : 'imagenes-grupos-texto',
         tiempos: {
           perfil: PERFILES_OK.includes($('ti_perfil').value) ? $('ti_perfil').value : 'seguro',
           // Los valores personales se conservan aunque se guarde desde otro perfil.

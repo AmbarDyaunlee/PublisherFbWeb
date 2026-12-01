@@ -1,14 +1,16 @@
 // 6.4 — cuenta B / modo A+B. Prueba sin publicar nada: decide turnos, respeta
 // la precedencia entorno → base y comprueba el ciclo HTTP con una BD temporal.
 // Nunca toca data/danimarvis.db ni el .env real del proyecto.
-import { readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 
 const RAIZ = fileURLToPath(new URL('..', import.meta.url));
-const TMP = 'C:/Users/Admin/AppData/Local/Temp/opencode/fb-publisher-test-cuentas';
-rmSync(TMP, { recursive: true, force: true });
+const TMP = mkdtempSync(join(tmpdir(), 'fb-publisher-test-cuentas-'));
+process.on('exit', () => rmSync(TMP, { recursive: true, force: true }));
 process.env.DANIMARVIS_DB = `${TMP}/db.sqlite`;
 process.env.DANIMARVIS_UPLOADS = `${TMP}/uploads`;
 process.env.DANIMARVIS_ENV_PATH = `${TMP}/.env`;
@@ -31,8 +33,8 @@ const escribir = (pc) => db.prepare(
   'UPDATE settings SET publish_config = ?, updated_at = datetime(\'now\') WHERE id = 1'
 ).run(JSON.stringify(pc));
 
-const PERFIL_A = 'C:/Users/Admin/AppData/Local/DaniMarvisPublisher/chrome-profiles/account-a';
-const PERFIL_B = 'C:/Users/Admin/AppData/Local/DaniMarvisPublisher/chrome-profiles/account-b';
+const PERFIL_A = 'C:/Users/Admin/AppData/Local/PublisherFbWebTestProfiles/account-a';
+const PERFIL_B = 'C:/Users/Admin/AppData/Local/PublisherFbWebTestProfiles/account-b';
 const FB_A = 'https://www.facebook.com/profile.php?id=61591067843509';
 const FB_B = 'https://www.facebook.com/profile.php?id=100064307757305';
 
@@ -85,6 +87,38 @@ assert.equal(a.profileDir, PERFIL_A);
 assert.equal(a.fbProfile, FB_A);
 console.log('OK  getAccountConfig(A|B): perfiles, puertos y FB esperados desde la base');
 
+// 3b) Los perfiles históricos compartidos se resuelven a carpetas dedicadas
+// del publicador, sin modificar ni copiar el perfil original.
+const configAnterior = leer();
+escribir({
+  ...configAnterior,
+  cuentas: {
+    ...(configAnterior.cuentas || {}),
+    A: { ...(configAnterior.cuentas?.A || {}), profileDir: 'C:/Users/Dani/fb-leave/fb-debug-perfil' },
+    B: { ...(configAnterior.cuentas?.B || {}), profileDir: 'C:/Users/Dani/fb-leave/fb-debug-perfil-b' },
+  },
+});
+const perfilDedicadoA = getAccountConfig('A').profileDir;
+const perfilDedicadoB = getAccountConfig('B').profileDir;
+assert.ok(perfilDedicadoA.includes('PublisherFbWeb') && perfilDedicadoA.endsWith('account-a'));
+assert.ok(perfilDedicadoB.includes('PublisherFbWeb') && perfilDedicadoB.endsWith('account-b'));
+assert.notEqual(perfilDedicadoA, 'C:/Users/Dani/fb-leave/fb-debug-perfil');
+assert.notEqual(perfilDedicadoB, 'C:/Users/Dani/fb-leave/fb-debug-perfil-b');
+escribir({
+  ...configAnterior,
+  cuentas: {
+    ...(configAnterior.cuentas || {}),
+    A: {
+      ...(configAnterior.cuentas?.A || {}),
+      profileDir: 'C:/Users/Admin/AppData/Local/DaniMarvisPublisher/chrome-profiles/account-a',
+    },
+  },
+});
+assert.equal(getAccountConfig('A').profileDir.endsWith('account-a'), true);
+assert.ok(getAccountConfig('A').profileDir.includes('PublisherFbWeb'));
+escribir(configAnterior);
+console.log('OK  perfiles históricos aislados en carpetas propias del publicador');
+
 // 4) Guardar solo A no borra B ni el modo; un `modo` inválido tampoco lo pisa.
 const fusion = mergePublishConfig(leer(), {
   cuentas: { A: { debugPort: 9224 }, modo: 'B' },
@@ -109,6 +143,11 @@ assert.ok(ui.includes('modoGuardado'), 'la vista no recuerda el modo guardado');
 assert.ok(ui.includes('modoForzado'), 'la vista no avisa del force del entorno');
 assert.ok(ui.includes('cuentas: {'), 'el payload no manda cuentas');
 assert.ok(ui.includes("modo: MODOS_OK.includes"), 'el payload no manda cuentas.modo');
+assert.ok(ui.includes('El perfil se guarda en una carpeta dedicada'), 'la vista no explica el perfil aislado');
+const chromeLauncher = readFileSync(new URL('../src/lib/chromeLauncher.js', import.meta.url), 'utf8');
+assert.ok(chromeLauncher.includes('args.push(url)'), 'el launcher no permite abrir una URL distinta');
+const cola = readFileSync(new URL('../src/lib/groupPublisher/cola.js', import.meta.url), 'utf8');
+assert.ok(cola.includes("url: 'https://www.facebook.com/'"), 'el publicador programado sigue abriendo la biblioteca de contenido');
 const ejemplo = readFileSync(new URL('../.env.example', import.meta.url), 'utf8');
 assert.ok(ejemplo.includes('# FB_FORCE_ACCOUNT=A'), 'el ejemplo todavía fuerza A');
 console.log('OK  UI: modo A/B, cuenta B, botones propios y aviso de force');

@@ -15,7 +15,8 @@
 // reales de la base.
 export {
   DEFAULT_AUTO_PUBLISH, DEFAULT_AGENDA, DEFAULT_MASTER, METODOS_TEXTO, DEFAULT_METODO_TEXTO,
-  metodoTextoDeConfig, getAutopublishConfig, setLoteCursor, getMasterConfig, getAgendaConfig, getMetodoTexto,
+  ORDENES_COMPOSITOR, DEFAULT_ORDEN_COMPOSITOR, metodoTextoDeConfig, ordenCompositorDeConfig,
+  getAutopublishConfig, setLoteCursor, getMasterConfig, getAgendaConfig, getMetodoTexto, getOrdenCompositor,
   confirmRedDeConfig, getConfirmRed, getTiemposPoster,
 } from './config.js';
 

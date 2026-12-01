@@ -88,10 +88,19 @@ export const DEFAULT_MASTER = {
 export const METODOS_TEXTO = ['teclado', 'insertText', 'ctrlv', 'pasteEvent'];
 export const DEFAULT_METODO_TEXTO = 'teclado';
 
+export const ORDENES_COMPOSITOR = ['imagenes-grupos-texto', 'texto-imagenes-grupos'];
+export const DEFAULT_ORDEN_COMPOSITOR = 'imagenes-grupos-texto';
+
 /** Elige la técnica a partir de la config ya parseada. Función pura (testeable). */
 export function metodoTextoDeConfig(pc) {
   const metodo = String((pc && pc.metodo_texto) || '').trim();
   return METODOS_TEXTO.includes(metodo) ? metodo : DEFAULT_METODO_TEXTO;
+}
+
+/** Orden de las acciones en el compositor; valores desconocidos usan el orden recomendado. */
+export function ordenCompositorDeConfig(pc) {
+  const orden = String((pc && pc.orden_compositor) || '').trim();
+  return ORDENES_COMPOSITOR.includes(orden) ? orden : DEFAULT_ORDEN_COMPOSITOR;
 }
 
 function leerPublishConfig() {
@@ -193,6 +202,11 @@ export function getAgendaConfig() {
 export function getMetodoTexto() {
   const pc = leerPublishConfig();
   return metodoTextoDeConfig(pc);
+}
+
+/** Lee el orden del compositor en cada corrida para aplicar los cambios sin reiniciar. */
+export function getOrdenCompositor() {
+  return ordenCompositorDeConfig(leerPublishConfig());
 }
 
 /**

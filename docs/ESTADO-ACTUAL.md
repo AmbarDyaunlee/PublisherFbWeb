@@ -70,9 +70,11 @@ otro momento de la misma base.
 - `cuentas.modo: alternado` está **activo**: `FB_FORCE_ACCOUNT` quedó comentado en
   `.env` y el force ya solo aplica si vale exactamente `A` o `B`. Cada corrida
   alterna A, B, A, B…; la primera de un proceso arranca en A.
-- Cuenta A: perfil `.../chrome-profiles/account-a`, puerto 9222, Facebook
-  `id=61591067843509`. Cuenta B: `.../chrome-profiles/account-b`, puerto 9223,
-  `id=100064307757305`. Ambas sesiones fueron detectadas como logueadas.
+- Cuenta A: perfil dedicado `PublisherFbWeb/chrome-profiles/account-a`, puerto
+  9222, Facebook `id=61591067843509`. Cuenta B: perfil dedicado
+  `PublisherFbWeb/chrome-profiles/account-b`, puerto 9223,
+  `id=100064307757305`. Los perfiles históricos compartidos se dejan intactos;
+  las sesiones deben iniciarse una vez en los perfiles nuevos.
 - `lote_retry` está en `true` y ahora sí cumple su condición de modo alternado:
   puede crear el reintento del lote en la cuenta contraria. Sigue siendo opt-in
   y no se probó con publicación real.

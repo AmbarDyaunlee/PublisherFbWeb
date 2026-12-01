@@ -1,27 +1,55 @@
 import { fileURLToPath } from 'url';
 import { dirname, join, resolve } from 'path';
+import { homedir } from 'os';
 import { getDB } from '../db/database.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-// Perfil de Chrome histórico de la cuenta A. Se deja como default para no
-// cambiar el comportamiento existente: A sigue usando el mismo perfil, puerto
-// y ausencia de proxy que tenía ANTES de soportar dos cuentas.
-const DEFAULT_PROFILE = 'C:/Users/Dani/fb-leave/fb-debug-perfil';
+// Cada cuenta usa un perfil propio del publicador. Compartir --user-data-dir
+// con el Chrome normal u otro proyecto hace que Chrome reenvíe la URL a la
+// instancia existente e ignore el puerto de depuración pedido.
+const APP_DATA_DIR = process.platform === 'win32'
+  ? (process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'))
+  : (process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'));
+const PROFILE_ROOT = join(APP_DATA_DIR, 'PublisherFbWeb', 'chrome-profiles');
+const DEFAULT_PROFILES = {
+  A: join(PROFILE_ROOT, 'account-a'),
+  B: join(PROFILE_ROOT, 'account-b'),
+};
+
+// Rutas antiguas que podían compartirse con el proyecto original. Se sustituyen
+// por perfiles nuevos y separados; el perfil anterior no se modifica ni copia.
+const LEGACY_SHARED_PROFILES = {
+  A: [
+    'C:/Users/Dani/fb-leave/fb-debug-perfil',
+    '/home/dani/Proyectos/Publicador/fb-leave/fb-debug-perfil',
+  ],
+  B: [
+    'C:/Users/Dani/fb-leave/fb-debug-perfil-b',
+    '/home/dani/Proyectos/Publicador/fb-leave/fb-debug-perfil-b',
+  ],
+};
+
+function profilePathKey(value) {
+  return String(value || '').trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+
+function dedicatedProfile(id, value) {
+  const key = profilePathKey(value);
+  const legacyAppProfile = `/danimarvispublisher/chrome-profiles/account-${id.toLowerCase()}`;
+  return LEGACY_SHARED_PROFILES[id].some(path => profilePathKey(path) === key)
+    || key.endsWith(legacyAppProfile)
+    ? DEFAULT_PROFILES[id]
+    : value;
+}
 
 /**
- * Defaults de las dos cuentas de Facebook.
- *
- * La cuenta A reproduce EXACTAMENTE lo que el sistema hacía antes de soportar
- * dos cuentas (perfil histórico, puerto 9222, sin proxy), así que una base sin
- * nada configurado se comporta igual que siempre. La B arranca con su propio
- * perfil y puerto para que dos Chrome puedan convivir: si A y B compartieran
- * `--user-data-dir`, el segundo arranque vería el lock del perfil y entregaría
- * la URL al Chrome que ya está abierto, en lugar de arrancar uno nuevo.
+ * Defaults de las dos cuentas de Facebook. A y B tienen perfiles y puertos
+ * separados para que Chrome no reutilice la instancia de otro perfil/proyecto.
  */
 export const ACCOUNT_DEFAULTS = {
-  A: { id: 'A', label: 'Cuenta A', profileDir: DEFAULT_PROFILE, debugPort: 9222, proxy: '', fbProfile: '' },
-  B: { id: 'B', label: 'Cuenta B', profileDir: `${DEFAULT_PROFILE}-b`, debugPort: 9223, proxy: '', fbProfile: '' },
+  A: { id: 'A', label: 'Cuenta A', profileDir: DEFAULT_PROFILES.A, debugPort: 9222, proxy: '', fbProfile: '' },
+  B: { id: 'B', label: 'Cuenta B', profileDir: DEFAULT_PROFILES.B, debugPort: 9223, proxy: '', fbProfile: '' },
 };
 
 /**
@@ -155,9 +183,11 @@ export function getAccountConfig(id) {
   const label = String(guardada?.label || '').trim() || def.label;
   // puerto de depuración de Chrome
   const debugPort = puertoValido(guardada?.debugPort) ?? (esDeEntorno && envPort ? envPort : def.debugPort);
-  // perfil de Chrome (sesión de Facebook)
+  // perfil de Chrome (sesión de Facebook); convertir el perfil histórico
+  // compartido evita que Chrome reenvíe la URL al proceso del proyecto original.
   const perfilGuardado = String(guardada?.profileDir || '').trim();
-  const profileDir = perfilGuardado || (esDeEntorno && envPerfil ? envPerfil : def.profileDir);
+  const perfilConfigurado = perfilGuardado || (esDeEntorno && envPerfil ? envPerfil : def.profileDir);
+  const profileDir = dedicatedProfile(idFinal, perfilConfigurado);
   // proxy por cuenta: es lo que le da una IP distinta a cada cuenta.
   // 'proxy' guardado como cadena vacía es "sin proxy" explícito y GANA al env.
   let proxy;

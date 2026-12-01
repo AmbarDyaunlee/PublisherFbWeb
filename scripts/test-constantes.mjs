@@ -6,6 +6,9 @@ import {
   MAX_IMAGENES_PUBLICACION, MAX_BYTES_IMAGEN,
   MAX_SEGUNDOS_POSTER, MARGEN_SEGUNDOS_POSTER, TIMEOUT_POSTER_MS,
 } from '../src/lib/constantes.js';
+import {
+  DEFAULT_ORDEN_COMPOSITOR, ORDENES_COMPOSITOR, ordenCompositorDeConfig,
+} from '../src/lib/groupPublisher/config.js';
 
 assert.equal(MAX_IMAGENES_PUBLICACION, 50);
 assert.equal(MAX_BYTES_IMAGEN, 5 * 1024 * 1024);
@@ -37,4 +40,20 @@ const hijo = leer('src/poster/group_poster.js');
 assert.ok(/'--max-seconds'\) \|\| '600'/.test(hijo), 'el guarda interno del hijo ya no es 600 s');
 console.log('OK  timeout del poster: 660000 ms centralizado, guarda del hijo vigilado');
 
-console.log('\nTEST DE CONSTANTES: OK (valores idénticos a los originales)');
+assert.equal(DEFAULT_ORDEN_COMPOSITOR, 'imagenes-grupos-texto');
+assert.equal(ordenCompositorDeConfig({}), 'imagenes-grupos-texto');
+assert.equal(ordenCompositorDeConfig({ orden_compositor: 'texto-imagenes-grupos' }), 'texto-imagenes-grupos');
+assert.equal(ordenCompositorDeConfig({ orden_compositor: 'invalido' }), DEFAULT_ORDEN_COMPOSITOR);
+assert.deepEqual(ORDENES_COMPOSITOR, ['imagenes-grupos-texto', 'texto-imagenes-grupos']);
+const settings = leer('public/js/views/settingsView.js');
+assert.ok(settings.includes('id="pc_orden_compositor"'), 'Ajustes no muestra el selector de orden');
+assert.ok(settings.includes('orden_compositor:'), 'Ajustes no guarda el orden');
+assert.ok(settings.includes('id="cu_port"') && settings.includes('id="cuB_port"'), 'Ajustes no permite un puerto por cuenta');
+assert.ok(settings.includes('puerto 9222') && settings.includes('9224'), 'Ajustes no explica cómo evitar un conflicto con el puerto 9222');
+const posterSrc = leer('src/lib/groupPublisher/poster.js');
+assert.ok(posterSrc.includes("'--orden-compositor=' + getOrdenCompositor()"), 'el poster no recibe el orden configurado');
+assert.ok(posterSrc.includes('localhost:\\d{1,5}'), 'la clasificación no reconoce puertos personalizados');
+assert.ok(leer('src/poster/group_poster.js').includes('${DEBUG_PORT}'), 'el error de conexión no muestra el puerto efectivo');
+console.log('OK  orden del compositor: default, validación, selector y paso al poster');
+
+console.log('\nTEST DE CONSTANTES Y ORDEN DEL COMPOSITOR: OK');

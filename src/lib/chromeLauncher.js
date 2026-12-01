@@ -1,6 +1,6 @@
 /**
  * chromeLauncher.js
- * Garantiza que haya una instancia de Chrome con debugging remoto (puerto 9222)
+ * Garantiza que haya una instancia de Chrome con debugging remoto en el puerto configurado
  * y el perfil aislado donde queda guardada la sesión de Facebook, ANTES de que
  * corra cualquier cosa que necesite ese navegador por CDP.
  *
@@ -9,7 +9,7 @@
  *  - el publicador de grupos (groupPublisher)
  *
  * Misma receta que ranking_grupos.bat (C:\Users\Dani\fb-leave), pero sin matar
- * el Chrome del usuario: solo lanzamos si el puerto 9222 no responde ya.
+ * el Chrome del usuario: solo lanzamos si el puerto configurado no responde ya.
  *
  * No es un perfil incógnito: es un perfil separado y persistente, así que la
  * sesión de Facebook sobrevive entre corridas.
@@ -28,7 +28,8 @@ const CONTENT_LIBRARY_URL = 'https://www.facebook.com/professional_dashboard/con
 
 /**
  * Resuelve a qué Chrome apuntar. Sin argumentos usa la config de la cuenta
- * actual (entorno): puerto 9222, perfil histórico y sin proxy para A. La
+ * actual (entorno): usa los valores configurados para A (por defecto 9222,
+ * perfil histórico y sin proxy). La
  * segunda instancia (B) solo cambia por entorno. Con argumentos explícitos se
  * puede apuntar a otra cuenta (p. ej. desde un coordinador).
  */
@@ -158,6 +159,12 @@ export async function abrirChromeParaLogin(destino = 'https://www.facebook.com/l
   const proxy = cuenta.proxy !== undefined ? String(cuenta.proxy || '').trim() : acc.proxy;
   const exe = CHROME_PATHS.find(p => p && fs.existsSync(p));
   if (!exe) return { ok: false, status: 'no_chrome', error: 'Chrome no encontrado' };
+  try {
+    fs.mkdirSync(profileDir, { recursive: true });
+    fs.accessSync(profileDir, fs.constants.R_OK | fs.constants.W_OK);
+  } catch (err) {
+    return { ok: false, status: 'profile_error', port, profileDir, error: `No se puede usar el perfil de Chrome ${profileDir}: ${err.message}` };
+  }
   const args = [
     `--remote-debugging-port=${port}`,
     `--user-data-dir=${profileDir}`,
@@ -167,11 +174,26 @@ export async function abrirChromeParaLogin(destino = 'https://www.facebook.com/l
   ];
   if (proxy) args.push(`--proxy-server=${proxy}`);
   args.push(destino);
+  let launchError = null;
+  let child;
   try {
-    const child = spawn(exe, args, { detached: true, stdio: 'ignore' });
+    child = spawn(exe, args, { detached: true, stdio: 'ignore' });
+    child.once('error', err => { launchError = err; });
     child.unref();
-    const up = await waitForPort(port, 45000);
-    return { ok: up, status: up ? 'launched' : 'timeout', port, profileDir };
+    const up = await waitForPort(port, 45000, () => !!launchError || child.exitCode !== null);
+    if (!up && launchError) {
+      return { ok: false, status: 'launch_error', port, profileDir, error: `No se pudo iniciar Chrome: ${launchError.message}` };
+    }
+    if (!up && child.exitCode !== null) {
+      return { ok: false, status: 'launch_error', port, profileDir, error: `Chrome terminó antes de abrir el puerto ${port} (código ${child.exitCode}${child.signalCode ? `, señal ${child.signalCode}` : ''}).` };
+    }
+    return {
+      ok: up,
+      status: up ? 'launched' : 'timeout',
+      port,
+      profileDir,
+      ...(!up ? { error: `Chrome se inició pero el puerto ${port} no respondió en 45s.` } : {}),
+    };
   } catch (err) {
     return { ok: false, status: 'launch_error', error: err.message };
   }
@@ -213,10 +235,11 @@ export async function debugChromeReachable(port) {
   return portResponds(p, 800);
 }
 
-async function waitForPort(port, timeoutMs) {
+async function waitForPort(port, timeoutMs, launchEnded = () => false) {
   const t0 = Date.now();
   while (Date.now() - t0 < timeoutMs) {
     if (await portResponds(port)) return true;
+    if (launchEnded()) return false;
     await sleep(400);
   }
   return false;
@@ -244,7 +267,7 @@ async function verificarPerfil(port, expected) {
  * @returns {{ok:boolean, status:string, port:number, error?:string, profile?:object}}
  *  status: 'already_running' | 'launched' | 'no_chrome' | 'launch_error' | 'timeout'
  */
-export async function ensureDebugChrome({ launch = true, port, profileDir, proxy, expectedProfile = '', verify = false } = {}) {
+export async function ensureDebugChrome({ launch = true, port, profileDir, proxy, url = CONTENT_LIBRARY_URL, expectedProfile = '', verify = false } = {}) {
   const t = resolveTarget({ port, profileDir, proxy });
   // los consumidores se connectan a un Chrome EXISTENTE por CDP: si el puerto
   // ya responde, no se relanza nada (ni se toca el Chrome del usuario).
@@ -267,10 +290,14 @@ export async function ensureDebugChrome({ launch = true, port, profileDir, proxy
   if (!exe) {
     return { ok: false, status: 'no_chrome', port: t.port, error: 'Chrome no encontrado' };
   }
-  if (!fs.existsSync(t.profileDir)) {
-    // si el perfil no existe lo crea Chrome; warning para que sepan que hay que
-    // darle la sesión en el primer arranque.
-    console.warn(`[ChromeLauncher] perfil no existe aún, se creará: ${t.profileDir}`);
+  try {
+    fs.mkdirSync(t.profileDir, { recursive: true });
+    fs.accessSync(t.profileDir, fs.constants.R_OK | fs.constants.W_OK);
+  } catch (err) {
+    return {
+      ok: false, status: 'profile_error', port: t.port,
+      error: `No se puede preparar el perfil de Chrome ${t.profileDir}: ${err.message}`,
+    };
   }
 
   const args = [
@@ -283,22 +310,33 @@ export async function ensureDebugChrome({ launch = true, port, profileDir, proxy
   // Proxy por cuenta: es lo que le da una IP distinta a cada cuenta. Sin esto,
   // las dos salen por la IP del host (mismo host, misma IP pública).
   if (t.proxy) args.push(`--proxy-server=${t.proxy}`);
-  args.push(CONTENT_LIBRARY_URL);
+  args.push(url);
 
   let child;
+  let launchError = null;
   try {
     child = spawn(exe, args, { detached: true, stdio: 'ignore' });
+    child.once('error', err => { launchError = err; });
     child.unref();
   } catch (err) {
     return { ok: false, status: 'launch_error', port: t.port, error: err.message };
   }
 
-  const up = await waitForPort(t.port, 45000);
+  const up = await waitForPort(t.port, 45000, () => !!launchError || child.exitCode !== null);
   if (up) {
     console.log(`[ChromeLauncher] Chrome lanzado (pid ${child.pid}) con puerto ${t.port}`
       + ` y perfil ${t.profileDir}${t.proxy ? ` (proxy ${t.proxy})` : ''}`);
     const profile = verify ? await verificarPerfil(t.port, expectedProfile) : null;
     return { ok: true, status: 'launched', port: t.port, ...(profile ? { profile } : {}) };
+  }
+  if (launchError) {
+    return { ok: false, status: 'launch_error', port: t.port, error: `No se pudo iniciar Chrome: ${launchError.message}` };
+  }
+  if (child.exitCode !== null) {
+    return {
+      ok: false, status: 'launch_error', port: t.port,
+      error: `Chrome terminó antes de abrir el puerto ${t.port} (código ${child.exitCode}${child.signalCode ? `, señal ${child.signalCode}` : ''}).`,
+    };
   }
   return {
     ok: false, status: 'timeout', port: t.port,

@@ -26,7 +26,7 @@ Esta PC ya quedó preparada:
   publicaciones y 3659 filas de cola al momento de la migración).
 - **Imágenes** en `uploads/`.
 - **Chrome de depuración** con perfil propio:
-  `/home/dani/Proyectos/Publicador/fb-leave/fb-debug-perfil`, puerto `9222`.
+  `~/.local/share/PublisherFbWeb/chrome-profiles/account-a`, puerto `9222`.
 
 Arranque:
 
@@ -64,9 +64,11 @@ También hay dos accesos en el Escritorio: **FB Publisher** (arranca todo) y
 - **Node.js 18 o superior** (probado con LTS v26). En Windows conviene el
   instalador oficial de nodejs.org; en Linux ya está en `~/.local/opt/node`.
 - **Google Chrome** instalado.
-- Un **perfil de Chrome con la sesión de Facebook iniciada**. En Windows es
-  `C:/Users/Dani/fb-leave/fb-debug-perfil`; en Linux el proyecto usa
-  `/home/dani/Proyectos/Publicador/fb-leave/fb-debug-perfil`.
+- El publicador crea un **perfil de Chrome dedicado** en
+  `%LOCALAPPDATA%/PublisherFbWeb/chrome-profiles/account-a` (Windows) o
+  `~/.local/share/PublisherFbWeb/chrome-profiles/account-a` (Linux). Inicia
+  sesión en Facebook una vez en esa ventana; no comparte cookies ni perfil con
+  el Chrome normal ni con el proyecto original.
 - La misma PC y la misma IP que el sistema original, para que Facebook no vea
   un inicio de sesión nuevo.
 
@@ -149,9 +151,13 @@ PORT=3457
 - **`FB_FORCE_ACCOUNT`**: solo existe para forzar una cuenta. Si vale exactamente
   `A` o `B`, gana sobre Ajustes; si está comentada, vacía o con otro valor, manda
   `cuentas.modo`. Con `alternado` las corridas se dan la mano A, B, A, B…
-- **A+B activo**: A usa el puerto 9222 y B el 9223, cada una con su perfil de
-  Chrome y su sesión de Facebook iniciada a mano. La primera corrida de un
-  proceso arranca en A.
+- **A+B activo**: A usa por defecto el puerto 9222 y B el 9223, cada una con su
+  perfil de Chrome dedicado a este proyecto y su sesión de Facebook iniciada a mano. Los puertos se
+  pueden cambiar por cuenta en Ajustes → Cuenta de Facebook (A) / Cuenta B y
+  modo A+B. Si otro proyecto ocupa 9222, elige un puerto libre, por ejemplo
+  9224, guarda los ajustes y luego abre Chrome desde esa pantalla. Los perfiles
+  dedicados no comparten sesión con el Chrome normal ni con el proyecto original;
+  inicia sesión en Facebook una vez. La primera corrida de un proceso arranca en A.
 - `DANIMARVIS_DB` y `DANIMARVIS_UPLOADS` son opcionales; por defecto usa
   `data/danimarvis.db` y `uploads/`.
 - `FB_DEBUG_PORT` / `FB_DEBUG_PROFILE` / `PROXY_SERVER` permiten pisar lo que
@@ -175,11 +181,9 @@ Al iniciar se ven tres relojes en el log:
 [lote-retry] scheduler activo cada 30 min
 ```
 
-El publicador **no arranca Chrome solo**: hay que tener el Chrome de depuración
-abierto en el puerto 9222 con el perfil logueado. El botón **Abrir Chrome de la
-cuenta A** de la pantalla de Ajustes lo lanza con el perfil correcto, o se puede
-usar el acceso directo de siempre (`ranking_grupos.bat` / el perfil
-`fb-debug-perfil`).
+El botón **Abrir Chrome de la cuenta A** de la pantalla de Ajustes lo lanza con
+el puerto y perfil configurados, o se puede usar `scripts/abrir-chrome.sh`. El
+publicador programado abre Facebook, no la Biblioteca de contenido.
 
 Verificación rápida:
 
