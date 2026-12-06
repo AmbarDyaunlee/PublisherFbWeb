@@ -2,9 +2,21 @@ import { Router } from 'express';
 import { v4 as uuid } from 'uuid';
 import { getDB } from '../db/database.js';
 import { registrarPlan } from '../lib/plans.js';
+import { transaccion } from '../lib/transaccion.js';
 import { advanceDestinos, catalogo, upsertCatalogo } from '../lib/coordination.js';
 
 const router = Router();
+const MAX_COMPOSER_GROUP_FILTER_LENGTH = 160;
+
+function validarFiltroGruposCompositor(value) {
+  if (value === undefined || value === null) return { value: '' };
+  if (typeof value !== 'string') return { error: 'El criterio de búsqueda de grupos debe ser texto' };
+  const normalized = value.trim();
+  if (normalized.length > MAX_COMPOSER_GROUP_FILTER_LENGTH) {
+    return { error: `El criterio de búsqueda no puede superar ${MAX_COMPOSER_GROUP_FILTER_LENGTH} caracteres` };
+  }
+  return { value: normalized };
+}
 
 router.get('/', (req, res) => {
   const db = getDB();
@@ -36,10 +48,12 @@ router.get('/:id', (req, res) => {
 
 router.post('/', (req, res) => {
   const db = getDB();
-  const { product_id, publish_text, images, publication_date } = req.body;
+  const { product_id, publish_text, images, publication_date, composer_group_filter } = req.body;
   if (!publish_text) {
     return res.status(400).json({ error: 'El texto de publicación es obligatorio' });
   }
+  const filtro = validarFiltroGruposCompositor(composer_group_filter);
+  if (filtro.error) return res.status(400).json({ error: filtro.error });
 
   let productName = '';
   if (product_id) {
@@ -57,8 +71,8 @@ router.post('/', (req, res) => {
   const sortOrder = (maxOrder?.m ?? -1) + 1;
 
   db.prepare(
-    'INSERT INTO publications (id, product_id, product_name, publish_text, images, publication_date, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)'
-  ).run(id, product_id || null, productName, publish_text, imagesStr, date, sortOrder);
+    'INSERT INTO publications (id, product_id, product_name, publish_text, images, composer_group_filter, publication_date, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(id, product_id || null, productName, publish_text, imagesStr, filtro.value, date, sortOrder);
 
   const created = db.prepare('SELECT * FROM publications WHERE id = ?').get(id);
   try { created.images = JSON.parse(created.images || '[]'); } catch { created.images = []; }
@@ -70,7 +84,11 @@ router.put('/:id', (req, res) => {
   const existing = db.prepare('SELECT id FROM publications WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Publicación no encontrada' });
 
-  const { product_id, publish_text, images, publication_date } = req.body;
+  const { product_id, publish_text, images, publication_date, composer_group_filter } = req.body;
+  const filtro = composer_group_filter === undefined
+    ? null
+    : validarFiltroGruposCompositor(composer_group_filter);
+  if (filtro?.error) return res.status(400).json({ error: filtro.error });
 
   if (publish_text !== undefined && !publish_text) {
     return res.status(400).json({ error: 'El texto de publicación no puede estar vacío' });
@@ -90,6 +108,11 @@ router.put('/:id', (req, res) => {
   if (images !== undefined) {
     db.prepare("UPDATE publications SET images = ?, updated_at = datetime('now') WHERE id = ?")
       .run(JSON.stringify(images), req.params.id);
+  }
+
+  if (filtro) {
+    db.prepare("UPDATE publications SET composer_group_filter = ?, updated_at = datetime('now') WHERE id = ?")
+      .run(filtro.value, req.params.id);
   }
 
   if (publication_date !== undefined) {
@@ -134,10 +157,10 @@ router.post('/:id/duplicate', (req, res) => {
 
   const id = uuid();
   db.prepare(`
-    INSERT INTO publications (id, product_id, product_name, publish_text, images, publication_date)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO publications (id, product_id, product_name, publish_text, images, composer_group_filter, publication_date)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(id, orig.product_id, orig.product_name, orig.publish_text,
-    orig.images || '[]', new Date().toISOString());
+    orig.images || '[]', orig.composer_group_filter || '', new Date().toISOString());
 
   const copy = db.prepare('SELECT * FROM publications WHERE id = ?').get(id);
   try { copy.images = JSON.parse(copy.images || '[]'); } catch { copy.images = []; }
@@ -192,9 +215,10 @@ router.post('/:id/planificar', async (req, res) => {
 
     const id = uuid();
     db.prepare(`
-      INSERT INTO publications (id, product_id, product_name, publish_text, images, publication_date)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(id, orig.product_id, orig.product_name, orig.publish_text, orig.images || '[]', iso);
+      INSERT INTO publications (id, product_id, product_name, publish_text, images, composer_group_filter, publication_date)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(id, orig.product_id, orig.product_name, orig.publish_text,
+      orig.images || '[]', orig.composer_group_filter || '', iso);
 
     // variant_text e images en blanco/NULL para que el publicador herede el
     // texto y las imágenes de la publicación (COALESCE pq.images, p.images).
@@ -224,9 +248,10 @@ router.post('/:id/planificar', async (req, res) => {
 
   const id = uuid();
   db.prepare(`
-    INSERT INTO publications (id, product_id, product_name, publish_text, images, publication_date)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(id, orig.product_id, orig.product_name, orig.publish_text, orig.images || '[]', iso);
+    INSERT INTO publications (id, product_id, product_name, publish_text, images, composer_group_filter, publication_date)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(id, orig.product_id, orig.product_name, orig.publish_text,
+    orig.images || '[]', orig.composer_group_filter || '', iso);
 
   for (const v of vivos) {
     db.prepare(`
@@ -248,11 +273,17 @@ router.delete('/:id', (req, res) => {
   const existing = db.prepare('SELECT id FROM publications WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Publicación no encontrada' });
 
-  // Los destinos se borran junto con la publicación: si quedaran en la cola,
-  // el worker legado los tomaría igual y publicaría un post huérfano.
-  db.prepare('DELETE FROM publication_queue WHERE publication_id = ?').run(req.params.id);
-  db.prepare('DELETE FROM publication_plans WHERE publication_id = ?').run(req.params.id);
-  db.prepare('DELETE FROM publications WHERE id = ?').run(req.params.id);
+  transaccion(db, () => {
+    // Los vínculos de duplicación también referencian la publicación como origen
+    // o como copia y deben quitarse antes de borrar cualquiera de sus extremos.
+    db.prepare('DELETE FROM publication_clones WHERE origen_id = ? OR clon_id = ?')
+      .run(req.params.id, req.params.id);
+    // Los destinos se borran junto con la publicación para que no queden en la
+    // cola elementos que el worker legado podría publicar como huérfanos.
+    db.prepare('DELETE FROM publication_queue WHERE publication_id = ?').run(req.params.id);
+    db.prepare('DELETE FROM publication_plans WHERE publication_id = ?').run(req.params.id);
+    db.prepare('DELETE FROM publications WHERE id = ?').run(req.params.id);
+  });
   res.json({ message: 'Publicación eliminada' });
 });
 

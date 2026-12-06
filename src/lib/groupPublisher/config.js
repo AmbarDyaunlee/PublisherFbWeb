@@ -91,6 +91,11 @@ export const DEFAULT_METODO_TEXTO = 'teclado';
 export const ORDENES_COMPOSITOR = ['imagenes-grupos-texto', 'texto-imagenes-grupos'];
 export const DEFAULT_ORDEN_COMPOSITOR = 'imagenes-grupos-texto';
 
+/** Si no está configurado, conserva la fase de grupos para instalaciones existentes. */
+export function agregarGruposCompositorDeConfig(pc) {
+  return pc?.agregar_grupos_compositor !== false;
+}
+
 /** Elige la técnica a partir de la config ya parseada. Función pura (testeable). */
 export function metodoTextoDeConfig(pc) {
   const metodo = String((pc && pc.metodo_texto) || '').trim();
@@ -207,6 +212,11 @@ export function getMetodoTexto() {
 /** Lee el orden del compositor en cada corrida para aplicar los cambios sin reiniciar. */
 export function getOrdenCompositor() {
   return ordenCompositorDeConfig(leerPublishConfig());
+}
+
+/** Lee el interruptor de grupos adicionales en cada corrida. */
+export function getAgregarGruposCompositor() {
+  return agregarGruposCompositorDeConfig(leerPublishConfig());
 }
 
 /**

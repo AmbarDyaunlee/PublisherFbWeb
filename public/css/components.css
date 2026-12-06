@@ -1481,6 +1481,7 @@ tr:hover td { background: rgba(201,132,122,.03); }
   padding: 2px 3px;
   border-radius: 3px;
 }
+.plan-grupos .plan-grupo[hidden] { display: none; }
 .plan-grupo:hover { background: #eee7e2; }
 
 /* Grupo que YA tiene una publicación con hora ese día: amarillo claro como

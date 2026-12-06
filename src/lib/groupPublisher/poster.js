@@ -69,7 +69,7 @@ export function parsePosterOutput(stdout, { err = null, allText = '' } = {}) {
   };
 }
 
-export function spawnPoster({ groupUrl, messageFile, imageFiles, mode, label, debug = false, loteN = 0, loteDesde = '', debugPort = 0 }) {
+export function spawnPoster({ groupUrl, messageFile, imageFiles, mode, label, debug = false, loteN = 0, loteDesde = '', groupFilter = '', debugPort = 0 }) {
   return new Promise((resolve) => {
     // El poster es un proceso hijo: sin el puerto explícito siempre se conecta
     // al 9222 (el Chrome de A). Acá se le pasa el de ESTA cuenta para que la
@@ -104,12 +104,14 @@ export function spawnPoster({ groupUrl, messageFile, imageFiles, mode, label, de
     args.push('--tiempos=' + getTiemposPoster());
     if (debug) args.push('--debug=1');
     if (imageFiles.length) args.push('--images=' + imageFiles.join(';'));
-    // El lote solo se pide si hay imágenes que adjuntar: "Añadir grupos" no
-    // existe en el compositor con texto solo, y el poster lo comprueba igual.
+    // El poster solo puede aplicar el lote si Facebook muestra "Añadir grupos",
+    // que requiere una imagen. Se le pasa el tamaño para que también registre
+    // claramente ese caso cuando haya un criterio configurado.
     if (loteN > 1) {
       args.push('--lote-n=' + loteN);
       if (loteDesde) args.push('--lote-desde=' + loteDesde);
     }
+    if (String(groupFilter || '').trim()) args.push('--group-filter=' + String(groupFilter).trim());
     execFile(process.execPath, [POSTER_JS, ...args], { timeout: TIMEOUT_POSTER_MS }, (err, stdout, stderr) => {
       const parsed = parsePosterOutput(stdout, { err, allText: `${stdout || ''}\n${stderr || ''}` });
       // El poster escribe en stderr justo lo que uno necesita para entender un
@@ -231,6 +233,9 @@ export function notaLote(result) {
   }
   if (estado === 'sin-grupos') {
     return ` | ATENCIÓN lote: no se pudo tildar ningún grupo${enLista ? ` de ${enLista}` : ''}; el post salió SOLO en el grupo destino`;
+  }
+  if (estado === 'sin-filtro') {
+    return ' | ATENCIÓN lote: no se pudo aplicar el criterio de búsqueda; el post salió SOLO en el grupo destino';
   }
   // 'no-aplicable': sin imágenes o lote apagado — no meter ruido en la nota.
   return '';

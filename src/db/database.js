@@ -3,7 +3,7 @@ import fs from 'fs';
 import { v4 as uuid } from 'uuid';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'crypto';
+import { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'crypto';
 import { computeWarrantyEndDate } from '../lib/warranty.js';
 import { transaccion } from '../lib/transaccion.js';
 
@@ -92,12 +92,14 @@ export async function initDB() {
 
   createSchema();
   seedIfEmpty();
+  disableDefaultAdminPassword();
   migrateImages();
   migratePublishText();
   migrateProviderInfo();
   migrateCatalogVisible();
   migratePublishConfig();
   migratePublicationDate();
+  migrateComposerGroupFilter();
   migrateExportsKind();
   migratePubQueue();
   migratePubAgenda();
@@ -176,7 +178,7 @@ export function signToken(payload) {
   const secret = getAuthSecret();
   if (!secret) throw new Error('Auth secret no configurado');
   const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
-  const sig = createHash('sha256').update(`${body}.${secret}`).digest('base64url');
+  const sig = createHmac('sha256', secret).update(body).digest('base64url');
   return `${body}.${sig}`;
 }
 
@@ -187,9 +189,10 @@ export function verifyToken(token) {
   const [body, sig] = parts;
   const secret = getAuthSecret();
   if (!secret) return null;
-  const expected = createHash('sha256').update(`${body}.${secret}`).digest('base64url');
-  const a = Buffer.from(sig);
-  const b = Buffer.from(expected);
+  const expected = createHmac('sha256', secret).update(body).digest();
+  let a;
+  try { a = Buffer.from(sig, 'base64url'); } catch { return null; }
+  const b = expected;
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   try {
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString());
@@ -288,6 +291,7 @@ function createSchema() {
       product_name TEXT DEFAULT '',
       publish_text TEXT DEFAULT '',
       images TEXT DEFAULT '[]',
+      composer_group_filter TEXT DEFAULT '',
       created_at TEXT DEFAULT (datetime('now')),
       updated_at TEXT DEFAULT (datetime('now')),
       FOREIGN KEY (product_id) REFERENCES products(id)
@@ -437,6 +441,12 @@ function migratePublicationDate() {
   for (const p of pubs) {
     db.prepare("UPDATE publications SET publication_date = ? WHERE id = ?").run(p.created_at, p.id);
   }
+}
+
+function migrateComposerGroupFilter() {
+  try {
+    db.exec("ALTER TABLE publications ADD COLUMN composer_group_filter TEXT DEFAULT ''");
+  } catch (_) {}
 }
 
 function migrateExportsKind() {
@@ -962,18 +972,21 @@ function migrateCollapseQueueToSingleDestination() {
 }
 
 function seedIfEmpty() {
-  let result = db.exec('SELECT COUNT(*) as c FROM users');
-  let count = result?.[0]?.values?.[0]?.[0] || 0;
-  if (count === 0) {
-    db.run('INSERT INTO users (id, username, name, password, role) VALUES (?, ?, ?, ?, ?)',
-      ['usr-admin', 'admin', 'Administrador', hashPassword('admin123'), 'admin']);
-    console.log('[DB] Usuario admin creado: admin / admin123');
-  }
-
-  result = db.exec('SELECT COUNT(*) as c FROM settings');
-  count = result?.[0]?.values?.[0]?.[0] || 0;
+  const result = db.exec('SELECT COUNT(*) as c FROM settings');
+  const count = result?.[0]?.values?.[0]?.[0] || 0;
   if (count === 0) {
     db.run('INSERT INTO settings (id, exchange_rate) VALUES (1, 61000)');
     console.log('[DB] Tipo de cambio por defecto: 1 USD = 61000 MN');
+  }
+}
+
+function disableDefaultAdminPassword() {
+  const user = db.prepare("SELECT id, password FROM users WHERE username = 'admin'").get();
+  let isDefault = false;
+  try { isDefault = Boolean(user && verifyPassword('admin123', user.password)); } catch {}
+  if (isDefault) {
+    db.prepare('UPDATE users SET password = ? WHERE id = ?')
+      .run(`disabled$${randomUUID()}`, user.id);
+    console.warn('[DB] Credencial inicial admin/admin123 deshabilitada; configura una contraseña nueva desde la consola.');
   }
 }

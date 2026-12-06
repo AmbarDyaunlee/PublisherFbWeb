@@ -75,20 +75,39 @@ export function localReleaseTurn(account) {
 }
 
 // ------------------------------------------------------------ lote (9) ---
-// El cursor del lote vive en agenda.lote_desde (mismo campo de siempre), así
-// que A lo sigue viendo igual en Ajustes; lo nuevo es que B lo lee y commitea
-// por HTTP, de modo que los lotes se reparten entre las dos cuentas sin
-// importar cuál tenga el turno.
-export function localGetLote() {
+// El cursor sin criterio conserva la clave histórica. Cada criterio de Facebook
+// tiene su propio cursor para que filtros distintos no alteren su rotación.
+function loteCursorKey(criterio) {
+  const normalized = String(criterio || '').normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/\s+/g, ' ').trim();
+  return normalized ? `q:${normalized}` : '';
+}
+
+export function localGetLote(criterio = '') {
   const pc = readPC();
+  const key = loteCursorKey(criterio);
+  if (key) {
+    const cursors = pc.agenda?.lote_cursors;
+    return typeof cursors?.[key] === 'string' ? cursors[key] : '';
+  }
   return typeof pc.agenda?.lote_desde === 'string' ? pc.agenda.lote_desde : '';
 }
 
-export function localCommitLote(ultimo) {
+export function localCommitLote(ultimo, criterio = '') {
   const pc = readPC();
-  pc.agenda = { ...(pc.agenda || {}), lote_desde: typeof ultimo === 'string' ? ultimo : '' };
+  const key = loteCursorKey(criterio);
+  if (key) {
+    const cursors = pc.agenda?.lote_cursors && typeof pc.agenda.lote_cursors === 'object'
+      ? { ...pc.agenda.lote_cursors }
+      : {};
+    cursors[key] = typeof ultimo === 'string' ? ultimo : '';
+    pc.agenda = { ...(pc.agenda || {}), lote_cursors: cursors };
+  } else {
+    pc.agenda = { ...(pc.agenda || {}), lote_desde: typeof ultimo === 'string' ? ultimo : '' };
+  }
   writePC(pc);
-  return pc.agenda.lote_desde;
+  return key ? pc.agenda.lote_cursors[key] : pc.agenda.lote_desde;
 }
 
 // ---------------------------------------------------------- destino catálogo ---
@@ -209,14 +228,22 @@ export async function releaseTurn(account) {
   return localReleaseTurn(account);
 }
 
-export async function getLote() {
-  if (isClient()) return (await http('/api/coordination/lote')).lote_desde;
-  return localGetLote();
+export async function getLote(criterio = '') {
+  if (isClient()) {
+    const query = `?criterio=${encodeURIComponent(String(criterio || ''))}`;
+    return (await http(`/api/coordination/lote${query}`)).lote_desde;
+  }
+  return localGetLote(criterio);
 }
 
-export async function commitLote(ultimo) {
-  if (isClient()) return http('/api/coordination/lote/commit', { method: 'POST', body: { ultimo } });
-  return localCommitLote(ultimo);
+export async function commitLote(ultimo, criterio = '') {
+  if (isClient()) {
+    return http('/api/coordination/lote/commit', {
+      method: 'POST',
+      body: { ultimo, criterio: String(criterio || '') },
+    });
+  }
+  return localCommitLote(ultimo, criterio);
 }
 
 export async function peekDestinos(n) {

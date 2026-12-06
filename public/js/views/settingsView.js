@@ -92,8 +92,9 @@ export async function render(container) {
 
   let settings = {};
   let status = {};
+  let backups = [];
   try {
-    [settings, status] = await Promise.all([api.getSettings(), api.getStatus()]);
+    [settings, status, backups] = await Promise.all([api.getSettings(), api.getStatus(), api.getBackups()]);
   } catch (err) {
     container.innerHTML = `<div class="page"><p style="color:var(--danger)">No se pudieron cargar los ajustes: ${esc(err.message)}</p></div>`;
     return;
@@ -195,6 +196,7 @@ export async function render(container) {
   const metodo = METODOS_OK.includes(pc.metodo_texto) ? pc.metodo_texto : 'teclado';
   const ordenCompositor = ORDENES_COMPOSITOR_OK.includes(pc.orden_compositor)
     ? pc.orden_compositor : 'imagenes-grupos-texto';
+  const agregarGruposCompositor = pc.agregar_grupos_compositor !== false;
 
   // Tiempos: mismo criterio que resolverTiempos() del backend. Sin `tiempos`
   // guardado, quien ya tenía la confirmación rápida activada queda en
@@ -514,6 +516,54 @@ export async function render(container) {
               <option value="texto-imagenes-grupos" ${ordenCompositor === 'texto-imagenes-grupos' ? 'selected' : ''}>Pegar texto → Adjuntar imágenes → Añadir grupos</option>
             </select>
           </div>
+          <label style="display:flex;align-items:center;gap:10px;cursor:pointer;margin-top:12px">
+            <input type="checkbox" id="pc_agregar_grupos_compositor" ${agregarGruposCompositor ? 'checked' : ''} style="width:18px;height:18px" />
+            <span>Pasar por la fase «Añadir grupos»</span>
+          </label>
+          <p style="margin:8px 0 0;font-size:.82rem;color:var(--text-secondary)">
+            Si se desmarca, se omite la selección de grupos adicionales; el post se publica en el grupo de destino.
+          </p>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-header"><h2>Respaldos de la base de datos</h2></div>
+        <div class="card-body">
+          <p style="margin:0 0 12px;font-size:.82rem;color:var(--text-secondary)">
+            Se crea un respaldo diario a las 03:00 y uno semanal los domingos. Se conservan 7 diarios y 4 semanales.
+            Los archivos incluyen toda la base y deben mantenerse protegidos.
+          </p>
+          <button class="btn btn--secondary btn--sm" id="btn-backup-now">Crear respaldo ahora</button>
+          <div id="backup-list" style="margin-top:12px">
+            ${backups.length
+              ? backups.slice(0, 8).map(item => `
+                <div style="display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--border)">
+                  <span>${esc(item.name)}</span>
+                  <a href="/api/backups/${encodeURIComponent(item.name)}/download" download>Descargar</a>
+                </div>`).join('')
+              : '<span style="font-size:.82rem;color:var(--text-secondary)">Aún no hay respaldos.</span>'}
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-header"><h2>Seguridad de la cuenta</h2></div>
+        <div class="card-body">
+          <div class="form-row">
+            <div class="form-group">
+              <label for="auth-current-password">Contraseña actual</label>
+              <input class="form-control" id="auth-current-password" type="password" autocomplete="current-password">
+            </div>
+            <div class="form-group">
+              <label for="auth-new-password">Nueva contraseña (mínimo 12 caracteres)</label>
+              <input class="form-control" id="auth-new-password" type="password" minlength="12" maxlength="256" autocomplete="new-password">
+            </div>
+            <div class="form-group">
+              <label for="auth-confirm-password">Confirmar nueva contraseña</label>
+              <input class="form-control" id="auth-confirm-password" type="password" minlength="12" maxlength="256" autocomplete="new-password">
+            </div>
+          </div>
+          <button class="btn btn--secondary btn--sm" id="btn-change-password" style="margin-top:12px">Cambiar contraseña</button>
         </div>
       </div>
 
@@ -634,6 +684,7 @@ export async function render(container) {
         metodo_texto: METODOS_OK.includes($('mt_metodo').value) ? $('mt_metodo').value : 'teclado',
         orden_compositor: ORDENES_COMPOSITOR_OK.includes($('pc_orden_compositor').value)
           ? $('pc_orden_compositor').value : 'imagenes-grupos-texto',
+        agregar_grupos_compositor: checked('pc_agregar_grupos_compositor'),
         tiempos: {
           perfil: PERFILES_OK.includes($('ti_perfil').value) ? $('ti_perfil').value : 'seguro',
           // Los valores personales se conservan aunque se guarde desde otro perfil.
@@ -671,6 +722,38 @@ export async function render(container) {
   $('btn-guardar').addEventListener('click', guardar);
   $('btn-guardar-2').addEventListener('click', guardar);
   $('btn-recargar').addEventListener('click', () => render(container));
+  $('btn-backup-now').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const backup = await api.createBackup();
+      showToast(`Respaldo creado: ${backup.name}`, 'success');
+      await render(container);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      button.disabled = false;
+    }
+  });
+  $('btn-change-password').addEventListener('click', async (event) => {
+    const currentPassword = $('auth-current-password').value;
+    const newPassword = $('auth-new-password').value;
+    const confirmPassword = $('auth-confirm-password').value;
+    if (newPassword !== confirmPassword) {
+      showToast('Las contraseñas nuevas no coinciden', 'error');
+      return;
+    }
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const result = await api.changePassword({ currentPassword, newPassword });
+      showToast(result.message, 'success');
+      setTimeout(() => window.location.reload(), 1200);
+    } catch (err) {
+      showToast(err.message, 'error');
+      button.disabled = false;
+    }
+  });
 
   $('btn-abrir-chrome').addEventListener('click', async () => {
     try {

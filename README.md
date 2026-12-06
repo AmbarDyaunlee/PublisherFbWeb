@@ -202,7 +202,9 @@ Debe responder `"account":"A"`, `"modo":"A"` y la ruta de `uploads` correcta.
 Es el calendario y la cola originales, sin cambios:
 
 - Calendario mes/semana, estados y filtros por grupo.
-- **Planificador** para crear una publicación con producto, texto e imágenes.
+- **Planificador** para crear una publicación con producto, texto e imágenes,
+  buscar rápidamente el grupo destino y guardar un criterio para filtrar los
+  grupos adicionales en el compositor de Facebook.
 - Detalle del día, distribuir, duplicar día y deshacer.
 - Correr un evento, reprogramar, reintentar, omitir.
 - Botón de corrida manual del publicador.
@@ -271,15 +273,36 @@ no hace clic en Publicar y deja la fila de prueba en `dry-run`.
 ### Límites tal como están guardados (no tocar sin motivo)
 
 | Ajuste | Valor en la base | Default del código |
-| --- | --- | --- |
+| --- |---|---|
 | `min_gap_min` / `gap_modo` / `gap_max_min` | 1 / `rango` / 3 | 5 / `fijo` / = mínimo |
 | `max_per_hour` | 21 | 12 |
 | `grupos_por_post` | 9 | 9 |
 | `dedupe_hours` | 1 | 6 |
 | `breaker_failures` / `breaker_cooldown_min` | 3 / 7 min | 3 / 60 min |
-| `retry_max` / `retry_delay_min` | 2 / 2 min → 15 min al arrancar | 2 / 15 min |
+| `retry_max` / `retry_delay_min` | 2 / 15 min → 15 min al arrancar | 2 / 15 min |
 | `catchup_hours` | 24 | 24 |
 | `tick_min` | 1 | 1 |
+
+En **Ajustes → Orden del compositor**, la casilla **Pasar por la fase «Añadir
+grupos»** controla si se seleccionan grupos adicionales. Si se desactiva, el
+post sigue publicándose en el grupo de destino de la cola. En configuraciones
+anteriores la fase permanece activa por defecto.
+
+La base se respalda diariamente a las 03:00 en `data/backups/`; los domingos
+también se crea un respaldo semanal. Se conservan 7 diarios, 4 semanales y 20
+manuales. **Ajustes → Respaldos de la base de datos** permite crear y descargar
+copias. Los archivos contienen claves y tokens guardados en la base: no los
+subas sin cifrar a servicios externos. Para restaurar, detén el servidor y usa
+`npm run restaurar -- <respaldo.sqlite> --force`; la base previa queda preservada
+como `*.pre-restore-*`. Para crear una copia desde consola usa `npm run respaldo`.
+
+El publicador requiere iniciar sesión. En una base nueva, el servidor muestra
+en su consola una clave de un solo uso para crear la primera cuenta. Si existe
+la cuenta heredada `admin/admin123`, esa contraseña se deshabilita; con el
+servidor detenido ejecuta `npm run configurar-admin` para definir una clave
+nueva. Las contraseñas deben tener al menos 12 caracteres. Las sesiones usan
+cookie HttpOnly y expiran en 8 horas; cambiar la contraseña invalida las sesiones
+activas.
 
 Los valores de la izquierda son los que manda la base heredada; la derecha solo
 se aplica si la clave no existe. Fuente: `npm run verificar` y
@@ -289,7 +312,7 @@ se aplica si la clave no existe. Fuente: `npm run verificar` y
 
 ## 8. Diferencias con el proyecto original
 
-- Sin login ni usuarios: es una app local, en la misma PC que el Chrome.
+- Acceso protegido por login y usuarios locales.
 - Sin panel de productos/ventas/proveedores; solo lectura de productos para el
   Planificador.
 - Sin publicación en Página de Facebook ni Instagram (Graph API).
@@ -305,7 +328,7 @@ se aplica si la clave no existe. Fuente: `npm run verificar` y
 ## 9. Problemas típicos
 
 | Síntoma | Causa / solución |
-| --- | --- |
+| --- |---|
 | `No se pudo conectar a Chrome` | Chrome de depuración cerrado o en otro puerto. Abrirlo desde Ajustes. |
 | El poster se queda esperando | Chrome vivo pero trabado. El lanzador lo detecta y lo relanza; si no, cerrar esa ventana de Chrome y reabrir. |
 | No aparece la imagen | Falta el archivo en `uploads/` o la subcarpeta no se copió. Mirar el aviso `[imageResolver]`. |

@@ -14,7 +14,13 @@ async function request(method, path, body) {
   } catch {
     throw new Error(res.ok ? 'Respuesta inválida del servidor' : `Error del servidor (${res.status})`);
   }
-  if (!res.ok) throw new Error(data.error || 'Error en la solicitud');
+  if (!res.ok) {
+    const publicAuthEndpoint = ['/auth/status', '/auth/login', '/auth/setup', '/auth/logout'].includes(path);
+    if (res.status === 401 && !publicAuthEndpoint) {
+      window.dispatchEvent(new CustomEvent('auth:expired'));
+    }
+    throw new Error(data.error || 'Error en la solicitud');
+  }
   return data;
 }
 
@@ -30,6 +36,13 @@ export const api = {
   getSettings: () => request('GET', '/settings'),
   updateSettings: (data) => request('PUT', '/settings', data),
   getStatus: () => request('GET', '/status'),
+  authStatus: () => request('GET', '/auth/status'),
+  login: (data) => request('POST', '/auth/login', data),
+  setupAuth: (data) => request('POST', '/auth/setup', data),
+  logout: () => request('POST', '/auth/logout', {}),
+  changePassword: (data) => request('POST', '/auth/change-password', data),
+  getBackups: () => request('GET', '/backups'),
+  createBackup: () => request('POST', '/backups', {}),
 
   // Subida de imágenes
   uploadImage: async (file) => {

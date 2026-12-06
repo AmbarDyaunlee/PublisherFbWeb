@@ -1759,6 +1759,7 @@ function abrirPlanificador(ev = null, fechaInicial = null) {
   // Las imágenes arrancan con las del evento; al guardar se copian a la cola
   // por destino, igual que siempre.
   const imgs = ev?.images ? [...ev.images] : [];
+  const filtroGruposCompositor = String(ev?.composer_group_filter || '');
 
   // En la UI se muestra el NOMBRE del grupo, pero la cola guarda `group_id`
   // (y el endpoint /pub-queue resuelve nombre+url desde facebook_groups). Por
@@ -1839,6 +1840,9 @@ function abrirPlanificador(ev = null, fechaInicial = null) {
         </div>
         <div class="form-group">
           <label>Grupos de Facebook</label>
+          <input type="search" id="plan-buscar-grupo-destino" class="form-control"
+            placeholder="Buscar grupo destino..." aria-label="Buscar grupo destino"
+            autocomplete="off" style="margin-bottom:6px" />
           <div class="plan-grupos" id="plan-grupos">
             ${grupos.length ? grupos.map(g => {
               const on = gruposPrevistos.includes(g.id);
@@ -1847,9 +1851,17 @@ function abrirPlanificador(ev = null, fechaInicial = null) {
               return `<label class="plan-grupo" data-gname="${escAttr(g.name)}"><input type="radio" name="plan-grp" class="plan-gc" value="${escAttr(g.id)}" data-name="${escAttr(g.name)}" ${on ? 'checked' : ''}/> ${escHtml(g.name)}<span class="plan-grupo-uso" hidden></span></label>`;
             }).join('') : '<span style="font-size:.78rem;color:var(--text-muted)">No hay grupos registrados.</span>'}
           </div>
-          ${grupos.length ? `<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+          <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center">
+            <input type="search" name="composer_group_filter" id="plan-filtro-grupos-compositor"
+              class="form-control" value="${escAttr(filtroGruposCompositor)}" maxlength="160"
+              placeholder="Criterio para grupos adicionales en Facebook..."
+              aria-label="Criterio de búsqueda para grupos adicionales en Facebook" autocomplete="off"
+              style="flex:1;min-width:180px" />
             <button type="button" class="btn btn--sm btn--secondary" id="plan-gestionar">Gestionar grupos</button>
-          </div>` : `<div style="margin-top:6px"><button type="button" class="btn btn--sm btn--secondary" id="plan-gestionar">Gestionar grupos</button></div>`}
+          </div>
+          <small style="display:block;margin-top:4px;color:var(--text-muted);font-size:.75rem">
+            Este criterio se aplicará en “Añadir grupos” al publicar.
+          </small>
         </div>
       </div>
 
@@ -1867,9 +1879,13 @@ function abrirPlanificador(ev = null, fechaInicial = null) {
   `);
 
   const form = document.getElementById('plan-form');
-  const init = JSON.stringify({ imgs, g: gruposPrevistos });
+  const init = JSON.stringify({ imgs, g: gruposPrevistos, f: filtroGruposCompositor });
   setModalCloseGuard(async () => {
-    const ahora = JSON.stringify({ imgs: imgs.slice().sort(), g: [...document.querySelectorAll('.plan-gc:checked')].map(c => c.value).sort() });
+    const ahora = JSON.stringify({
+      imgs: imgs.slice().sort(),
+      g: [...document.querySelectorAll('.plan-gc:checked')].map(c => c.value).sort(),
+      f: document.getElementById('plan-filtro-grupos-compositor')?.value || '',
+    });
     if (ahora === init) return true;
     return confirmDialog('¿Descartar los cambios sin guardar?', {
       title: 'Cambios sin guardar', confirmText: 'Descartar', danger: true,
@@ -2055,6 +2071,24 @@ function abrirPlanificador(ev = null, fechaInicial = null) {
     gestionarGrupos();
   });
 
+  const normalizarBusquedaGrupo = value => String(value || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/\s+/g, ' ').trim();
+  const filtroDestinoInput = document.getElementById('plan-buscar-grupo-destino');
+  const filtroCompositorInput = document.getElementById('plan-filtro-grupos-compositor');
+  const filtrarDestinos = () => {
+    const criterio = normalizarBusquedaGrupo(filtroDestinoInput.value);
+    document.querySelectorAll('#plan-grupos .plan-grupo').forEach(fila => {
+      fila.hidden = !!criterio && !normalizarBusquedaGrupo(fila.dataset.gname).includes(criterio);
+    });
+  };
+  filtroDestinoInput.addEventListener('input', filtrarDestinos);
+  for (const input of [filtroDestinoInput, filtroCompositorInput]) {
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') e.preventDefault();
+    });
+  }
+
   // ── avisos de separación: informa, NO bloquea ──
   const selFecha = document.getElementById('plan-fecha');
   const cajaAvisos = document.getElementById('plan-avisos');
@@ -2171,6 +2205,7 @@ function abrirPlanificador(ev = null, fechaInicial = null) {
         publish_text: texto,
         images: imgs,
         publication_date: isoFecha,
+        composer_group_filter: String(fd.get('composer_group_filter') || '').trim(),
       };
 
       let pubId = ev?.id;

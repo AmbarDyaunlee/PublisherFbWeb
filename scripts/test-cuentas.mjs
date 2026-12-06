@@ -175,19 +175,42 @@ const iniciar = () => {
 const esperar = async (etiqueta) => {
   let listo = false;
   for (let i = 0; i < 60 && !listo; i++) {
-    try { listo = (await fetch(`${URL_BASE}/api/status`)).ok; } catch { /* espera */ }
+    try { listo = (await fetch(`${URL_BASE}/api/auth/status`)).ok; } catch { /* espera */ }
     if (!listo) await new Promise((r) => setTimeout(r, 100));
   }
   assert.ok(listo, `el servidor ${etiqueta} no arrancó:\n${registro}`);
+  if (!cookie) {
+    let setupToken = '';
+    for (let i = 0; i < 20 && !setupToken; i++) {
+      setupToken = registro.match(/Clave de un solo uso: ([A-Za-z0-9_-]+)/)?.[1] || '';
+      if (!setupToken) await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.ok(setupToken, `no apareció la clave de configuración inicial:\n${registro}`);
+    const response = await fetch(`${URL_BASE}/api/auth/setup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        setupToken,
+        username: 'admin',
+        name: 'Administrador',
+        password: 'StrongPass123!',
+      }),
+    });
+    assert.equal(response.status, 201, 'la configuración de prueba debe crear la cuenta');
+    cookie = response.headers.get('set-cookie').split(';')[0];
+  }
 };
+let cookie = '';
 const getJson = async (ruta) => {
-  const r = await fetch(`${URL_BASE}${ruta}`);
+  const r = await fetch(`${URL_BASE}${ruta}`, { headers: { Cookie: cookie } });
   assert.equal(r.ok, true, `GET ${ruta} falló`);
   return r.json();
 };
 const putJson = async (cuerpo) => {
   const r = await fetch(`${URL_BASE}/api/settings`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ publish_config: cuerpo }),
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    body: JSON.stringify({ publish_config: cuerpo }),
   });
   const texto = await r.text();
   assert.equal(r.ok, true, `PUT settings falló: ${texto}`);

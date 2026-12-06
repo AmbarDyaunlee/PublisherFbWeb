@@ -10,7 +10,9 @@ import { ensureDebugChrome } from '../chromeLauncher.js';
 import { ACCOUNT_IDS, getAccountConfig, getCuentasConfig, getUploadsDir, setCuentaActiva } from '../accountConfig.js';
 import { claimTurn, commitLote, getLote, releaseTurn } from '../coordination.js';
 import { isoLocal, localNow, toIsoUtc } from './util.js';
-import { getAgendaConfig, getAutopublishConfig, getMasterConfig } from './config.js';
+import {
+  getAgregarGruposCompositor, getAgendaConfig, getAutopublishConfig, getMasterConfig,
+} from './config.js';
 import { countPublishedToday, lastAttemptInfo, withinHoursWindow } from './estado.js';
 import { limpiarFallos, marcarIntentoAhora, registrarFallo } from './limites.js';
 import { classifyFailure, shouldAutoRetry, notaLote, notaDiagnostico, spawnPoster } from './poster.js';
@@ -122,7 +124,7 @@ function dueCandidates({ ignoreSchedule = false } = {}) {
   return db.prepare(`
     SELECT pq.id, pq.publication_id, pq.group_name, pq.group_url, pq.variant_text,
            pq.scheduled_at, p.publish_text, COALESCE(pq.images, p.images) AS images,
-           p.publication_date,
+           p.publication_date, p.composer_group_filter,
            -- fillTemplateText() lee product_name/price del objeto que le llega.
            -- Sin esto, {NOMBRE} salía vacío y {PRECIO} en $0 para todos los
            -- ítems, tuvieran o no publicación asociada. Ojo: publications NO
@@ -350,6 +352,7 @@ async function runGroupPublish({ runId = null, auto = false, force = false, ids 
   // y `lote_desde` son del disparador por fecha; usarlos del autopublish daba
   // undefined, la condición `loteN > 1` era falsa y el lote nunca se pedía.
   const agendaCfg = getAgendaConfig();
+  const agregarGruposCompositor = getAgregarGruposCompositor();
   const effectiveMode = mode || cfg.mode;
   const startedAt = toIsoUtc(new Date()).slice(0, 19);
   // Cuenta que va a publicar esta corrida: fija el suyo ANTES de cualquier uso
@@ -485,17 +488,24 @@ async function runGroupPublish({ runId = null, auto = false, force = false, ids 
         imageFiles,
         mode: effectiveMode,
         label: item.group_name,
+        groupFilter: item.composer_group_filter || '',
         debug,
-        loteN: agendaCfg.grupos_por_post,
-        loteDesde: await getLote(),
+        // Con la casilla apagada se conserva el grupo de destino de la cola,
+        // pero se omite el selector de grupos adicionales del compositor.
+        loteN: agregarGruposCompositor ? agendaCfg.grupos_por_post : 1,
+        loteDesde: agregarGruposCompositor ? await getLote(item.composer_group_filter || '') : '',
         // Puerto del Chrome de ESTA cuenta: sin esto el poster siempre hablaría
         // con el 9222 del perfil de A aunque la corrida sea de B.
         debugPort: acc.debugPort,
       });
 
       // El cursor avanza SOLO si el lote se tildó de verdad.
-      if (resultadoFinal && Array.isArray(resultadoFinal.lote_grupos) && resultadoFinal.lote_grupos.length) {
-        await commitLote(resultadoFinal.lote_grupos[resultadoFinal.lote_grupos.length - 1]);
+      if (resultadoFinal?.ok && resultadoFinal.status === 'published'
+        && Array.isArray(resultadoFinal.lote_grupos) && resultadoFinal.lote_grupos.length) {
+        await commitLote(
+          resultadoFinal.lote_grupos[resultadoFinal.lote_grupos.length - 1],
+          item.composer_group_filter || '',
+        );
       }
 
       const escritura = updateQueue(item, resultadoFinal, effectiveMode, intentosConsumidos);
@@ -518,6 +528,7 @@ async function runGroupPublish({ runId = null, auto = false, force = false, ids 
         lote: Array.isArray(resultadoFinal.lote_grupos) ? resultadoFinal.lote_grupos.length : null,
         lote_total: resultadoFinal.grupos_en_lista || null,
         lote_estado: resultadoFinal.lote_estado || null,
+        lote_criterio: resultadoFinal.lote_criterio || '',
         warnings: Array.isArray(resultadoFinal.warnings) ? resultadoFinal.warnings : [],
       };
       if (!resultadoFinal.ok) {
@@ -597,13 +608,15 @@ export function logFinCorrida(r, estado = null) {
   const mins = Math.floor(dur / 60);
   const resumen = (c.results || []).map((x) => {
     const lote = x.lote === null || x.lote === undefined ? '' : ` (lote ${x.lote}${x.lote_total ? '/' + x.lote_total : ''})`;
-    return `${x.group || '?'}:${x.ok ? (x.status === 'prepared' ? 'preparado' : 'ok') : 'FALLÓ'}${lote}`;
+    const filtro = x.lote_criterio ? ` filtro=${JSON.stringify(x.lote_criterio.slice(0, 40))}` : '';
+    return `${x.group || '?'}:${x.ok ? (x.status === 'prepared' ? 'preparado' : 'ok') : 'FALLÓ'}${lote}${filtro}`;
   }).join(', ');
-  // SIN_LOTE cuenta solo los lotes que SE INTENTARON y fallaron (sin botón o sin
-  // tildar grupos). Un lote 'no-aplicable' (sin imágenes o lote apagado) no es un
-  // fallo: antes entraba por `lote===0` y el log metía ruido con posts que nunca
-  // debían repartirse.
-  const sinLote = (c.results || []).filter((x) => x.lote_estado === 'sin-boton' || x.lote_estado === 'sin-grupos').length;
+  // SIN_LOTE cuenta solo los lotes que SE INTENTARON y fallaron (sin botón, sin
+  // filtro aplicable o sin tildar grupos). Un lote 'no-aplicable' (sin imágenes
+  // o lote apagado) no es un fallo: antes entraba por `lote===0` y el log metía
+  // ruido con posts que nunca debían repartirse.
+  const sinLote = (c.results || []).filter((x) =>
+    x.lote_estado === 'sin-boton' || x.lote_estado === 'sin-grupos' || x.lote_estado === 'sin-filtro').length;
   console.log(`[publish] FIN    corrida=${String(c.runId).slice(0, 8)} origen=${c.origen || '?'}`
     + ` dur=${mins ? mins + 'm' : ''}${dur % 60}s ok=${c.ok || 0} err=${c.errors || 0}`
     + (r && r.pausado_por_interruptor ? ' PAUSADO_POR_INTERRUPTOR' : '')

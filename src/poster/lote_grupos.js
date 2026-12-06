@@ -16,10 +16,10 @@ function normGrupo(s) {
     .trim();
 }
 
-// Devuelve los indices a tildar, arranca DESPUES de `desde` y da la vuelta al
-// llegar al final. El wrap importa: la lista de Facebook no es multiplo del
-// lote (173 grupos con lotes de 9 deja un resto de 2), asi que el ultimo lote
-// tiene que completarse con los primeros del principio.
+// Devuelve hasta `n` indices a tildar, arranca DESPUES de `desde` y no cruza el
+// final en un mismo lote. Así no repite los primeros grupos antes de terminar
+// una vuelta; cuando el cursor ya está al final, la siguiente publicación vuelve
+// al principio.
 //
 // Sobre el renombrado: el match exacto es el camino normal y alcanza siempre
 // mientras el grupo no cambie de nombre, porque el cursor guarda el nombre que
@@ -33,6 +33,7 @@ function elegirIndicesLote(items, n, desde) {
   const total = items.length;
   const cuantos = Math.max(1, Math.min(30, Number(n) || 9));
   if (!total || cuantos <= 1) return [];
+  if (total <= cuantos) return Array.from({ length: total }, (_, i) => i);
 
   const objetivo = normGrupo(desde);
   let arranque = 0;
@@ -52,9 +53,8 @@ function elegirIndicesLote(items, n, desde) {
   }
   if (arranque >= total) arranque = 0;          // estaba al final: da la vuelta
 
-  const pedidos = [];
-  for (let k = 0; k < Math.min(cuantos, total); k++) pedidos.push((arranque + k) % total);
-  return pedidos;
+  const cantidad = Math.min(cuantos, total - arranque);
+  return Array.from({ length: cantidad }, (_, k) => arranque + k);
 }
 
 module.exports = { normGrupo, elegirIndicesLote };

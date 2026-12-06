@@ -61,7 +61,7 @@ router.get('/', (req, res) => {
 
   const pubs = db.prepare(`
     SELECT p.id, p.product_id, p.product_name, p.publish_text, p.images,
-           p.publication_date, p.created_at, p.sort_order
+           p.composer_group_filter, p.publication_date, p.created_at, p.sort_order
     FROM publications p
     WHERE p.publication_date >= ? AND p.publication_date < ?
     ORDER BY p.publication_date ASC, p.sort_order ASC
@@ -122,6 +122,7 @@ router.get('/', (req, res) => {
       product_name: p.product_name,
       publish_text: p.publish_text,
       images: parseImages(p.images),
+      composer_group_filter: p.composer_group_filter || '',
       // El calendario corre en hora local: se manda el día y la hora ya
       // resueltos acá para que el front no tenga que recomputar el offset y
       // no vuelva a aparecer el desfase de 4 horas.

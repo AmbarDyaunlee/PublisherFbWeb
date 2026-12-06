@@ -27,6 +27,9 @@ import groupsRouter from './routes/groups.js';
 import pubQueueRouter from './routes/pubQueue.js';
 import groupPublishRouter from './routes/groupPublish.js';
 import coordinationRouter from './routes/coordination.js';
+import backupsRouter from './routes/backups.js';
+import authRouter, { configureInitialSetup, requireAuth } from './routes/auth.js';
+import { startBackupScheduler } from './lib/backup.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -52,10 +55,12 @@ app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 app.use(compression());
 app.use(express.static(join(__dirname, '..', 'public')));
-app.use('/uploads', express.static(UPLOADS_DIR));
-
-// Sin auth: la app es local y vive en la misma PC que el Chrome del publicador.
+app.use('/api/auth', authRouter);
 app.use('/api/coordination', coordinationRouter);
+app.use('/api', requireAuth);
+app.use('/uploads', requireAuth, express.static(UPLOADS_DIR));
+
+app.use('/api/backups', backupsRouter);
 app.use('/api/publications', publicationsRouter);
 app.use('/api/agenda', agendaRouter);
 app.use('/api/pub-queue', pubQueueRouter);
@@ -183,6 +188,10 @@ async function start() {
   try {
     await initDB();
     console.log('[DB] Base de datos inicializada');
+    const setupToken = configureInitialSetup();
+    if (setupToken) {
+      console.warn(`[Auth] Configuración inicial requerida. Clave de un solo uso: ${setupToken}`);
+    }
   } catch (err) {
     console.error('[DB] Error fatal al iniciar:', err);
     process.exit(1);
@@ -206,12 +215,15 @@ async function start() {
   startGroupPublishScheduler();
   startAgendaScheduler();
   startLoteRetryScheduler();
+  stopBackupScheduler = startBackupScheduler();
 }
 
+let stopBackupScheduler = null;
 function apagar() {
   try { stopGroupPublishScheduler(); } catch {}
   try { stopAgendaScheduler(); } catch {}
   try { stopLoteRetryScheduler(); } catch {}
+  try { stopBackupScheduler?.(); } catch {}
   process.exit(0);
 }
 process.on('SIGINT', apagar);

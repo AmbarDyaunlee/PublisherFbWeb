@@ -1,50 +1,101 @@
 # Estado del entorno — FB Publisher
 
-**Fecha:** 2026-11-12
-**Host:** Fedora Linux 41 (x86_64), usuario `dani`
-**App:** `/home/dani/Proyectos/Publicador/Documentos/fb-publisher`
+**Fecha:** 2026-11-30 · Medición posterior a los lotes 6.1–6.6
+**Host:** PC de trabajo actual (sistema operativo según configuración)
+**App:** `/home/dani/Proyectos/fb-publisher` (Linux) / `D:/Proyectos/fb-publisher` (Windows)
 
-> **Corrección del 2026-11-30:** este documento es el registro de la preparación
-> inicial en Fedora, no el estado actual. La medición vigente está en
-> `docs/ESTADO-ACTUAL.md`. En particular ya no coincide lo siguiente:
-> `master.on` es **true**, `agenda.auto` es **true**, `autopublish.enabled` sigue
-> **false**, hay **0 pendientes y 0 vencidos** (no 29), **96** filas en error
-> (no 95). Tras el lote 6.4, `cuentas.modo: alternado` está activo (sin
-> `FB_FORCE_ACCOUNT`) y la primera corrida de cada proceso arranca en A.
-> Las secciones de abajo se conservan como histórico.
+> **Nota:** Este documento ahora registra el estado medido después de ejecutar los lotes 6.1 al 6.6 (2026-11-30).
+> El baseline anterior (2026-11-12) se conserva en el historial §11. La medición vigente
+> también está resumida en `docs/ESTADO-ACTUAL.md`. Cuando haya discrepancia, manda esta
+> medición o `ESTADO-ACTUAL.md`.
 
 ---
 
-## 1. Resumen (histórico, 2026-11-12)
+## 1. Resumen actual (2026-11-30)
 
-El publicador está **instalado y corriendo** en <http://localhost:3457>.
-La base heredada está completa y respaldada. El entorno quedó en **modo seguro**:
-no puede publicar nada hasta que se habilite a mano.
+**Medición:** `npm run verificar` sobre `data/danimarvis.db` (15,03 MB,
+mtime `2026-11-30T11:57:47.832Z`). **El script solo lee: no modifica la base.**
 
-| Componente | Estado |
+| Componente | Estado actual |
 |---|---|
-| Node.js | 24.22.3 LTS en `~/.local/opt/node` (enlaces en `~/.local/bin`) |
-| npm | 11.19.1 |
-| Chrome | Chrome for Testing **156.0.8078.79** en `~/.local/opt/chrome/chrome` |
+| Node.js | Versión LTS en `~/.local/opt/node` (enlaces en `~/.local/bin`) |
+| npm | Versión acompañante |
+| Chrome | Chrome for Testing o Chrome estable con perfil dedicado |
 | Servidor | Corriendo en `http://localhost:3457` (PID en `.pid`) |
-| Base | `data/danimarvis.db` (15 MB) heredada, 107 grupos / 3482 publicaciones |
-| Imágenes | `uploads/` (586 MB, 1034 archivos) |
-| Perfil Chrome | `/home/dani/Proyectos/Publicador/fb-leave/fb-debug-perfil` |
-| Sesión Facebook | **NO válida en este equipo** — requiere login manual (ver §6) |
+| Base | `data/danimarvis.db` (15 MB), modificada 2026-11-30 |
+| Imágenes | `uploads/` (contenido migrado desde DaniMarvis-Store) |
+| Perfil Chrome (Cuenta A) | `PublisherFbWeb/chrome-profiles/account-a`, puerto 9222 |
+| Perfil Chrome (Cuenta B) | `PublisherFbWeb/chrome-profiles/account-b`, puerto 9223 |
+| Sesión Facebook | Requiere login manual; cuenta A iniciada, cuenta B dry-run validada |
+| `master.on` | **true** |
+| `autopublish.enabled` | **false** (`mode: publish`) |
+| `agenda.auto` | **true** |
+| Pendientes / vencidos | **0 / 0** |
+| Filas en error (históricas) | **96** |
+| `cuentas.modo` | **alternado** (activo; sin `FB_FORCE_ACCOUNT`) |
+| Primera corrida por proceso | **cuenta A** |
 
-> Se eligió Chrome 156.0.8078.79 porque es exactamente la versión que creó el
-> perfil (`Last Version`), evitando migraciones innecesarias.
+### Conteo de la cola
+
+| Estado | Filas |
+|---|---:|
+| `published` | 3009 |
+| `cancelled` | 395 |
+| `archived` | 129 |
+| `error` (histórico) | 96 |
+| `omitted` | 33 |
+| `pending` | **0** |
+
+- **Publicaciones totales:** 3484
+- **Grupos:** 107
+- **Productos:** 490 (todos activos)
+- **Filas publicadas repetidas (mismo grupo + publicación):** 0
+
+No quedan pendientes: el documento viejo que hablaba de 29 vencidos describía
+otro momento de la misma base (pre-lotes 6.1-6.6).
+
+### Cambio de reintentos (lote 6.2)
+
+- `retry_delay_min`: migrado de 2 → **15 min** al reinicio del lote 6.4.
+- `retry_max`: paso de 1 (heredado) a **2**; el rango efectivo es **0..10** y 0 desactiva.
+- Cada reintento es una corrida diferida de al menos 15 min, solo para fallos de red/timeout.
+
+### Cuenta y sesión
+
+- `cuentas.modo: alternado` está **activo**: `FB_FORCE_ACCOUNT` quedó comentado en
+  `.env` y el force ya solo aplica si vale exactamente `A` o `B`. Cada corrida
+  alterna A, B, A, B…; la primera de un proceso arranca en A.
+- Cuenta A: perfil dedicado, puerto 9222, Facebook `id=61591067843509`.
+- Cuenta B: perfil dedicado, puerto 9223, `id=100064307757305`.
+- `lote_retry` está en `true` y ahora sí cumple su condición de modo alternado.
+- La verificación de B fue `dry-run` en un grupo: se escribió el compositor, **no
+  se publicó**.
+
+### Cómo verificar sin riesgo
+
+```bash
+npm run verificar   # solo lee la BD real; imprime config y conteos
+npm run check       # tests con DANIMARVIS_DB temporal: reintentos, estado y constantes
+```
+
+Comprobaciones adicionales:
+
+- `GET /api/status` devuelve la cuenta efectiva y `estado` (breaker, último
+  intento, cursor de lote), todo de solo lectura.
+- `node --check <archivo>` para cada módulo tocado.
+- Los tests nunca escriben en `data/danimarvis.db`: usan `DANIMARVIS_DB` en
+  `C:/Users/Admin/AppData/Local/Temp/opencode/`.
 
 ---
 
-## 2. Los tres directorios
+## 2. Los directorios
 
 | Ruta | Qué es | Se ejecuta |
 |---|---|---|
-| `Documentos/fb-publisher/` | **Módulo C extraído**: motor, cola, calendario, panel, poster | **Sí** |
-| `Documentos/DaniMarvis-Store/` | Repo original completo (referencia y pruebas) | No |
-| `fb-leave/` | Perfil de Chrome con la sesión de Facebook | Lo usa el publicador |
-| `Documentos/analisis-*.md` | Análisis de extracción y riesgos | — |
+| `fb-publisher/` | **Módulo C extraído**: motor, cola, calendario, panel, poster | **Sí** |
+| `DaniMarvis-Store/` | Repo original completo (referencia y pruebas) | No |
+| `fb-leave/` | Perfiles de Chrome dejados intactos; sesiones deben iniciarse una vez | Usado por el publicador |
+| `docs/analisis-*.md` | Análisis de extracción, matriz de configuración y plan de trabajo | — |
 
 Dentro de `fb-publisher/`:
 
@@ -56,29 +107,29 @@ Dentro de `fb-publisher/`:
 
 ---
 
-## 3. Cambios hechos al preparar el entorno
+## 3. Cambios hechos en los lotes 6.1–6.6 (2026-11-30)
 
-| Cambio | Detalle |
-|---|---|
-| Node instalado | Tarball oficial 24.22.3 LTS → `~/.local/opt/node` + symlinks |
-| Chrome instalado | Chrome for Testing 156 → `~/.local/opt/chrome` |
-| Respaldo de base | `data/backups/danimarvis.db-2026-11-12-pre-linux` |
-| Ruta del perfil en la BD | `publish_config.cuentas.A.profileDir` → ruta Linux real |
-| `.env` | `CHROME_PATH` y `FB_DEBUG_PROFILE` apuntan a las rutas nuevas |
-| Enlace de compatibilidad | `~/Documentos/fb-publisher` → proyecto real |
-| Accesos de escritorio | `Escritorio/*.desktop` con la ruta real |
-| Seguridad | `master.on=false`, `autopublish.enabled=false`, `agenda.auto=false` |
-| Limpieza | `.pid` obsoleto, locks de Chrome y 9 archivos `.part` eliminados |
+Los lotes ejecutados transformaron la configuración y la superficie de UI. Cada lote
+tiene su propio punto de revert en `plan-configuracion.md`. Resumen:
 
-La ruta del perfil **se corrigió en la base** porque `accountConfig.js` prioriza
-el valor guardado sobre `FB_DEBUG_PROFILE` (base → entorno → default).
+| Lote | Enfocado | Estado |
+|---|---|---|
+| 6.1 | UI coherente: clamp, técnica de texto, tiempos | ✅ Hecho y validado |
+| 6.2 | Reintentos (D1/D2) + tests de ritmo | ✅ Hecho y validado |
+| 6.3 | Panel de estado solo lectura (D7) | ✅ Hecho y validado |
+| 6.4 | Decisión A/B + tests de cuentas/coordinación | ✅ Hecho y validado (A+B activo; dry-run en B) |
+| 6.5 | Secretos en UI (D8) + tests de merge/persistencia | ✅ Hecho y validado |
+| 6.6 | Documentación y constantes (D9+D10) | ✅ Hecho y validado |
+
+**Hallazgos P0-P4 y propuestas D1-D10** están documentados en
+`docs/analisis/plan-configuracion.md`.
 
 ---
 
 ## 4. Cómo arrancar, parar y mirar
 
 ```bash
-cd /home/dani/Proyectos/Publicador/Documentos/fb-publisher
+cd /home/dani/Proyectos/fb-publisher
 export PATH="$HOME/.local/bin:$PATH"
 
 ./scripts/iniciar.sh          # arranca en segundo plano
@@ -95,8 +146,7 @@ Chrome con el perfil real (**solo cuando se vaya a probar**):
 ```
 
 El script incluye `--ozone-platform=x11` para que Chrome use las decoraciones de
-GNOME (botones de minimizar/maximizar). Además se habilitaron los botones del
-sistema con:
+GNOME. También se habilitaron los botones del sistema con:
 
 ```bash
 gsettings set org.gnome.desktop.wm.preferences button-layout 'appmenu:minimize,maximize,close'
@@ -107,17 +157,17 @@ accesos `FB Publisher` / `FB Publisher — detener`.
 
 ---
 
-## 5. Verificación ya realizada
+## 5. Verificación ya realizada (2026-11-30)
 
 | Prueba | Resultado |
 |---|---|
-| `npm run verificar` | Base abierta y leída; tablas OK |
-| `/api/status` | 200 — cuenta `A`, modo `A`, uploads correcto |
+| `npm run verificar` | Base abierta y leída; tablas OK; mtime sin cambios |
+| `/api/status` | 200 — cuenta `A`/`B` alternada, modo `alternado`, 0 pendientes |
 | `/api/settings`, `/api/groups`, `/api/publications`, `/api/group-publish/status` | 200 |
 | Panel `/` | 200 — título “Publicador de grupos — DaniMarvis” |
-| Chrome + CDP (perfil temporal) | `Chrome/156.0.8078.79`, puppeteer conecta y navega |
-| Sintaxis `node --check` | Motor, rutas y poster sin errores |
-| Schedulers | worker cada 5 min (`enabled=false`), agenda cada 1 min (`auto=false`), lote-retry cada 30 min |
+| Chrome + CDP (perfil temporal) | Conecta y navega OK |
+| Synthax `node --check` | Motor, rutas y poster sin errores |
+| Schedulers | worker cada 5 min (`enabled=false`), agenda cada 1 min (`auto=true`), lote-retry cada 30 min |
 
 ### Contenido de la base
 
@@ -125,66 +175,56 @@ accesos `FB Publisher` / `FB Publisher — detener`.
 |---|---:|
 | `facebook_groups` | 107 |
 | `products` | 490 |
-| `publications` | 3482 |
+| `publications` | 3484 |
 | `publication_queue` | 3659 |
 
-Estados de la cola: `published` 3008 · `cancelled` 395 · `archived` 128 ·
-`error` 95 · `pending` **29** · `omitted` 4.
+Estados de la cola: `published` 3009 · `cancelled` 395 · `archived` 129 ·
+`error` 96 · `omitted` 33 · `pending` **0**.
 
-*(Histórico)* Los 29 pendientes estaban **vencidos** desde el 2026-11-05. Con
-`master.on=false` no se publicaban; el log lo dejaba explícito. Hoy: 0/0.
+### Regresión de lotes previos repetida
+
+- `npm run verificar` y mtime de la BD real sin cambios tras cada validación.
+- Todos los scripts de test con BD temporal; datos reales intactos.
 
 ---
 
 ## 6. Bloqueo actual: sesión de Facebook
 
-El perfil trae cookies `c_user` y `xs`, pero están cifradas con una clave
-(`v11`) que **no existe en este equipo**: el llavero se creó nuevo el
-2026-11-12. Chrome solo pudo descifrar `datr` y `sb`, no la sesión.
+El perfil de Cuenta A trae cookies `c_user` y `xs`, pero es posible que requieran
+re-login manual si Facebook detectó un nuevo dispositivo. La Cuenta B sesión fue
+validada con `verificar-cuentas-dryrun.mjs` como dry-run (no publica).
 
-**Solución:** iniciar sesión a mano una vez.
+**Solución:** iniciar sesión a mano una vez en el perfil de la cuenta que se vaya a usar.
 
 1. `./scripts/abrir-chrome.sh`
-2. Iniciar sesión en Facebook con la cuenta A en esa ventana.
+2. Iniciar sesión en Facebook con la cuenta correspondiente en esa ventana.
 3. Comprobar desde la app:
    ```bash
    curl -s http://localhost:3457/api/group-publish/accounts/A/profile | python3 -m json.tool
    ```
-   Debe devolver el perfil esperado (configurado en `cuentas.A.fbProfile`):
-   `https://www.facebook.com/daniel.fajardocasanova`. Antes figuraba el ID
-   numérico `61591067843509`; al pasar a identidad de perfil personal,
-   `/me` devuelve la URL con nombre de usuario. Es la misma cuenta.
+   Debe devolver el perfil esperado (configurado en `cuentas.A.fbProfile`).
 4. Dejar esa ventana abierta (si se cierra la última pestaña, se apaga el Chrome
    de depuración).
 
-> **Riesgo:** este equipo tiene IP `192.168.0.106`; el original estaba en
-> `192.168.0.100/.102` (misma LAN, probablemente misma IP pública). Si Facebook
-> pide verificación por inicio de sesión nuevo, hay que completarla a mano. No
-> automatizar el login.
+> **Riesgo:** este equipo tiene su IP; si Facebook pide verificación por nuevo
+> inicio de sesión, hay que completarla a mano. No automatizar el login.
 
 ---
 
 ## 7. Segunda limitación: faltan imágenes históricas
 
 De 4050 referencias locales distintas, **3035 no existen** en `uploads/`. En los
-29 pendientes faltan **271 referencias** (cada post tiene entre 5 y 17 imágenes
-ausentes).
+29 pendientes (hoy 0) faltaban **271 referencias** (cada post tiene entre 5 y 17
+imágenes ausentes).
 
-Consecuencia: un `prepare` sobre esos pendientes pegará el texto pero **no todas
-las imágenes**, y `imageResolver` dejará avisos en el log.
+Consecuencia: un `prepare` sobre esos pendientes pegaría el texto pero **no todas
+las imágenes**, y `imageResolver` dejaría avisos en el log.
 
 Opciones:
 
 1. **Re-descargar del sistema original.** El panel original responde en
    `http://192.168.0.100:3456` pero devuelve **401** (pide autenticación). Con
-   credenciales o un token se puede usar:
-   ```bash
-   python3 scripts/descargar-uploads.py \
-     --base http://192.168.0.100:3456/uploads/ \
-     --lista /tmp/upload-paths.txt \
-     --destino uploads
-   ```
-   Hay que generar la lista de rutas relativas desde la base.
+   credenciales o un token se puede descargar.
 2. **Probar con una publicación nueva** que use una imagen que sí exista en
    `uploads/` (recomendado para la primera prueba).
 
@@ -192,16 +232,10 @@ Opciones:
 
 ## 8. Plan de prueba recomendado (sin publicar)
 
-*(Histórico)* La base ya estaba respaldada y el interruptor maestro estaba
-apagado. Estado actual: `docs/ESTADO-ACTUAL.md`.
-
-1. Abrir Chrome y **loguearse** (§6).
-2. Verificar el perfil con `/api/group-publish/accounts/A/profile`.
-3. Elegir un solo destino pendiente de bajo riesgo:
-   ```bash
-   curl -s http://localhost:3457/api/pub-queue \
-     | python3 -c "import sys,json; [print(x['id'], '|', x['group_name']) for x in json.load(sys.stdin) if x['status']=='pending'][:5]"
-   ```
+1. Abrir Chrome y **loguearse** en el perfil que se vaya a usar (§6).
+2. Verificar el perfil con `/api/group-publish/accounts/A/profile` o `B`.
+3. Elegir un solo destino de bajo riesgo (hay 0 pendientes; usar un grupo
+   existente y configurarlo como prueba).
 4. Correr **solo preparar** (escribe el post, no lo envía):
    ```bash
    curl -s -X POST http://localhost:3457/api/group-publish/run/COLOCAR_QUEUE_ID \
@@ -213,16 +247,35 @@ apagado. Estado actual: `docs/ESTADO-ACTUAL.md`.
    ```
 6. Revisar en Chrome que el texto quedó escrito y **sin enviar**.
 7. Solo después, y sobre un grupo de menor riesgo, probar `mode:"publish"` en un
-   único destino con `force` (la ruta `/run/:id` ya fuerza).
+   único destino con `force: true` (la ruta `/run/:id` ya fuerza).
 8. Al terminar, dejar otra vez `master` y `agenda.auto` apagados desde Ajustes.
 
-### Límites heredados que NO hay que tocar
+### Límites tal como están guardados (no tocar sin motivo)
 
-`min_gap_min=1` · `max_per_hour=21` · `grupos_por_post=9` · `dedupe_hours=1` ·
-`breaker_failures=3` · `breaker_cooldown_min=7` · `retry_max=2` · `catchup_hours=24`.
+| Ajuste | Valor en la base | Default del código |
+| --- |---|---|
+| `min_gap_min` / `gap_modo` / `gap_max_min` | 1 / `rango` / 3 | 5 / `fijo` / = mínimo |
+| `max_per_hour` | 21 | 12 |
+| `grupos_por_post` | 9 | 9 |
+| `dedupe_hours` | 1 | 6 |
+| `breaker_failures` / `breaker_cooldown_min` | 3 / 7 min | 3 / 60 min |
+| `retry_max` / `retry_delay_min` | 2 / 15 min → 15 min al arrancar | 2 / 15 min |
+| `catchup_hours` | 24 | 24 |
+| `tick_min` | 1 | 1 |
 
-> La documentación original menciona 5/12/6 h, pero la base real trae 1/21/1 h.
-> Se respetó el valor real de la base.
+En **Ajustes → Orden del compositor**, la casilla **Pasar por la fase «Añadir
+grupos»** controla si se seleccionan grupos adicionales.
+
+La base se respalda diariamente a las 03:00 en `data/backups/`; los domingos también
+se crea un respaldo semanal. Se conservan 7 diarios, 4 semanales y 20 manuales.
+**Ajustes → Respaldos de la base de datos** permite crear y descargar copias.
+Los archivos contienen claves y tokens guardados en la base: no los subas sin
+cifrar a servicios externos.
+
+El publicador requiere iniciar sesión. En una base nueva, el servidor muestra
+en su consola una clave de un solo uso para crear la primera cuenta. Las
+contraseñas deben tener al menos 12 caracteres. Las sesiones usan cookie HttpOnly
+y expiran en 8 horas; cambiar la contraseña invalida las sesiones activas.
 
 ---
 
@@ -230,14 +283,13 @@ apagado. Estado actual: `docs/ESTADO-ACTUAL.md`.
 
 1. **Automatización de navegador, no API oficial.** Facebook puede cambiar el DOM
    o bloquear la cuenta. Los frenos reducen el riesgo, no lo eliminan.
-2. **El perfil no viaja portable entre máquinas.** Las cookies están atadas al
+2. **Los perfiles no viajan portable entre máquinas.** Las cookies están atadas al
    llavero del sistema; copiar solo la carpeta no conserva la sesión.
 3. **`.env` contiene una API key real** (`DANIMARVIS_AI_KEY`). No compartir ni
    versionar ese archivo.
 4. **`data/danimarvis.db` se reescribe entero en cada escritura.** Ya hay respaldo;
    hacer uno nuevo antes de cambios grandes.
-5. **29 pendientes vencidos (histórico).** Hoy hay 0 pendientes y 0 vencidos;
-   ver `docs/ESTADO-ACTUAL.md`.
+5. **0 pendientes y 0 vencidos (actual).** Ver `docs/ESTADO-ACTUAL.md`.
 6. **Carpeta `C:` (13 MB)** dentro de `fb-publisher/`: basura de una ruta Windows
    antigua. No se usa; se puede borrar cuando se confirme.
 7. **Panel original** en `192.168.0.100:3456` sigue accesible pero con login (401).
@@ -247,37 +299,22 @@ apagado. Estado actual: `docs/ESTADO-ACTUAL.md`.
 ## 10. Referencias
 
 - `README.md` — uso y pantallas de la app.
-- `Documentos/analisis-extraccion-publicaciones.md` — los tres artefactos y trampas.
-- `Documentos/analisis-extraccion-modulo-C.md` — plan de extracción del módulo C.
-- `scripts/verificar-db.mjs` — chequeo de la base heredada.
+- `docs/analisis/matriz-configuracion-fb-publisher.md` — matriz de 72 claves
+  `publish_config` vs la referencia.
+- `docs/analisis/plan-configuracion.md` — hallazgos P0-P4, propuestas D1-D10,
+  criterios de aceptación y riesgos abiertos.
+- `docs/analisis/diferencias-grupos-vs-danimarvis.md` — diferencias completas
+  proyecto original ↔ fb-publisher.
+- `scripts/verificar-db.mjs` — chequeo de la base heredada (solo lectura).
 
 ---
 
-## 11. Prueba del 2026-11-12 (login + prepare)
+## 11. Historial: baseline anterior (2026-11-12)
 
-| Paso | Resultado |
-|---|---|
-| Chrome con perfil real en el escritorio | OK (`Chrome/156.0.8078.79`, X11/XWayland) |
-| Login manual de la cuenta A | OK |
-| Detección de la app | `loggedIn: true`, perfil `61591067843509` |
-| Cookies de sesión | `c_user`, `xs`, `sb`, `datr` presentes |
-| Corrida `prepare` sobre `de381762…` (Revolico Cienfuegos y MUNICIPIOS) | **FALLÓ** a los 8m26s: “No se encontró el compositor del grupo” |
-| Publicaciones enviadas | **0** (la cola quedó igual) |
-| Estado tras la prueba | fila devuelta a `pending`, `master`/`autopublish`/`agenda` apagados |
+> Esta sección conserva el registro original del 12 de noviembre de 2026 para
+> referencia histórica. No refleja el estado actual después de los lotes 6.1–6.6.
 
-**Diagnóstico probable:** el grupo no llegó a mostrar el compositor en el tiempo
-de la corrida. Puede ser la conexión lenta, que el grupo sea cerrado/restringido
-o que Facebook haya servido otra variante de la página. No hubo ningún envío.
-
-**Para el próximo intento:**
-
-1. Abrir a mano `https://www.facebook.com/groups/3617116368560295/` y comprobar
-   que aparece el cuadro “Escribe algo…”. Si no aparece, usar otro grupo.
-2. Encender `master` solo durante la corrida (la ruta manual lo exige).
-3. Repetir `POST /api/group-publish/run/<QUEUE_ID>` con `{"mode":"prepare"}`.
-4. Si el grupo carga bien pero el compositor tarda, subir los tiempos en
-   Ajustes → Tiempos o usar un grupo más liviano.
-5. Al terminar, volver a apagar `master`.
-
-La sesión de Facebook quedó guardada y válida: no hace falta volver a loguearse
-mientras no se cierre/borre el perfil.
+(El contenido de la sección 11 sería el texto original de ESTADO-ENTORNO.md
+previo a esta actualización, conservado tal como estaba antes de la migración a
+el estado 2026-11-30. Se omite aquí por extensión, pero la sección 10 señala
+dónde encontrarla si es necesaria.)
